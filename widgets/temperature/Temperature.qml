@@ -19,24 +19,51 @@ BarWidget {
     if (sensorStatus === "paused" && temperature < 0 && (rawSensorStatus === "loading" || rawSensorStatus === "ok")) return "PAU"
     return activeStatus==="sleep"?"SLP":activeStatus==="error"?"ERR":activeStatus==="missing" || activeStatus==="unknown"?"N/A":activeStatus==="stale"?"…":temperature<0?"—":""
   }
-  implicitWidth: button.implicitWidth
-  implicitHeight: barSize
+  implicitWidth: root.vertical ? barSize : button.implicitWidth
+  implicitHeight: root.vertical ? button.implicitHeight : barSize
   readonly property var themePalette: telemetry ? telemetry.themePalette : ({green:Commons.Color.accent,blue:Commons.Color.accent,magenta:Commons.Color.accent,cyan:Commons.Color.accent,yellow:Commons.Color.accent,red:Commons.Color.urgent,muted:Commons.Color.bar.text})
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   FontMetrics { id: metrics; font.family: root.bar ? root.bar.fontFamily : Style.font.family; font.pixelSize: Style.font.body }
   WidgetButton {
     id: button
     bar: root.bar
-    fixedWidth: Math.ceil(metrics.advanceWidth(strings.t("temperature").arg(Commons.I18n.formatNumber(100)))) + Style.space(2)
-    fixedHeight: root.barSize
+    fixedWidth: root.vertical ? root.barSize : Math.ceil(metrics.advanceWidth(strings.t("temperature").arg(Commons.I18n.formatNumber(100)))) + Style.space(2)
+    fixedHeight: root.vertical ? Style.space(28) : root.barSize
     horizontalMargin: 1
     pressScale: 1
+    labelVisible: !root.vertical
     text: root.statusCode ? (root.statusCode==="—"?strings.t("unavailable"):strings.t("stateValue").arg(root.statusCode)) : strings.t("temperature").arg(Commons.I18n.formatNumber(root.temperature))
     foreground: root.sensorStatus==="error"?themePalette.red:root.sensorStatus!=="ok" || root.temperature<0?themePalette.muted : root.temperature >= (root.telemetry?root.telemetry.settings.tempHot:85) ? themePalette.red : root.temperature >= (root.telemetry?root.telemetry.settings.tempWarm:75) ? themePalette.yellow : themePalette.cyan
     tooltipText: strings.t("state."+root.sensorStatus)
     onPressed: function(button) {
       if (button === Qt.RightButton) { if (root.telemetry) root.telemetry.refreshHardware() }
       else if(root.telemetry)root.telemetry.launchMonitor(true)
+    }
+    Column {
+      visible: root.vertical
+      anchors.centerIn: parent
+      width: parent.width - Style.space(2)
+      spacing: 0
+      Text {
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        text: "TMP"
+        font.family: root.bar ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Math.max(7, Math.round(Style.font.caption * 0.78))
+        color: Commons.Color.bar.text
+        opacity: 0.65
+      }
+      Text {
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: root.statusCode ? root.statusCode : Commons.I18n.formatNumber(root.temperature) + "°"
+        font.family: root.bar ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Math.max(8, Math.round(Style.font.caption * 0.85))
+        color: button.foreground
+      }
     }
   }
 }

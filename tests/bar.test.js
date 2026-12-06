@@ -14,22 +14,28 @@ function method(name) {
   return new Function('with(this){' + match[1] + '}');
 }
 const apply = method('applyBarConfig');
+const normalizePosition = value => {
+  const next = String(value || '').trim();
+  return /^(top|bottom|left|right)$/.test(next) ? next : 'top';
+};
 for (const previous of [
   {position: 'bottom', background: 'opaque', layout: {left: [{id: 'unrelated.plugin'}]}},
-  {background: 'glassy', layout: {}},
-  {background: 'none'},
+  {position: 'left', background: 'glassy', layout: {}},
+  {position: 'right', background: 'none'},
+  {position: 'invalid'},
   {}
 ]) {
   const before = JSON.stringify(previous);
   const context = {
-    position: 'bottom', barConfig: previous, glassy: false, glassSyncedLook: '',
+    position: 'top', barConfig: previous, glassy: false, glassSyncedLook: '',
     barConfigSerial: 0, layoutConfig: null, configuredExtras: [],
+    normalizePosition,
     normalizeLayout: value => value,
     setRequestedTransparency(value) { this.requestedTransparent = value; },
     Util: {execDetached() {}}
   };
   apply.call(context);
-  assert.equal(context.position, 'top');
+  assert.equal(context.position, normalizePosition(previous.position));
   assert.deepEqual(context.layoutConfig.left.map(entry => entry.id), ['dwm.workspaces', 'dwm.music']);
   const ids = context.layoutConfig.right.map(entry => entry.id);
   for (const required of ['dwm.status', 'dwm.temperature', 'dwm.indicators', 'dwm.tray', 'omarchy.audio', 'omarchy.clock']) assert(ids.includes(required));
@@ -208,4 +214,18 @@ assert.equal(runNativeComponent.call(fbCtx,'omarchy.clock').id,'hosted-clock');
 assert.equal(destroyedFallbacks,0,'Swapped fallback component must wait for deferred timer destruction');
 assert.equal(timerRestarts,1);
 assert.equal(fbCtx.retiredFallbackComponents.length,1);
+assert(source.includes('position = normalizePosition(config.position)'));
+assert(statusSource.includes('columns: root.vertical ? 1 : 7'));
+assert(tempSource.includes('fixedWidth: root.vertical ? root.barSize'));
+assert(musicPanel.includes('implicitWidth:root.vertical?barSize:'));
+assert(overflowSource.includes('implicitWidth:root.vertical?barSize:Style.bar.statusSlot'));
+assert(settingsPanel.includes('implicitWidth: root.vertical ? barSize : button.implicitWidth'));
+assert(dividerSource.includes('implicitWidth: root.vertical ? barSize : Style.space(5)'));
+assert(workspacesSource.includes('fixedWidth: root.vertical ? root.barSize : -1'));
+assert(slot.includes('root.vertical ? barSize :'));
+const traySource=fs.readFileSync(path.join(repo,'widgets/tray/Tray.qml'),'utf8');
+assert(traySource.includes('chevronWidth + root.revealExtent'));
+assert(traySource.includes('chevronHeight + root.revealExtent'));
+assert(!traySource.includes('expandIcon.implicitWidth + root.drawerExtent'));
+assert(!traySource.includes('expandIcon.implicitHeight + root.drawerExtent'));
 console.log('Omarchy 4.6 workspace state, global hyprmoncfg focus, and fullscreen injection checks passed.');

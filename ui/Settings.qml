@@ -16,7 +16,7 @@ BarWidget {
   readonly property string monitorName: root.QsWindow.window && root.QsWindow.window.screen ? root.QsWindow.window.screen.name : ""
   visible: !telemetry || telemetry.modeFor(monitorName) !== "hidden"
   readonly property int openPanelIndicatorWidth:Style.space(12)
-  implicitWidth: button.implicitWidth
+  implicitWidth: root.vertical ? barSize : button.implicitWidth
   implicitHeight: barSize
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   function open() { opened = true }
@@ -31,6 +31,8 @@ BarWidget {
   WidgetButton {
     id: button
     bar: root.bar
+    fixedWidth: root.vertical ? root.barSize : -1
+    fixedHeight: root.barSize
     text: root.telemetry && root.telemetry.hardwarePaused ? "󰊗" : "󰒓"
     active: root.opened || (root.telemetry && root.telemetry.hardwarePaused)
     activeColor: Commons.Color.accent

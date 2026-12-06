@@ -233,8 +233,8 @@ OmarchyBar.Bar {
   // plugin. Respect its background preference, but supply our own complete
   // layout without modifying shell.json or installing companion plugins.
   function applyBarConfig() {
-    position = "top"
     var config = barConfig || {}
+    position = normalizePosition(config.position)
     var look = config.background || "opaque"
     setRequestedTransparency(look === "none")
     if (look !== "none") glassy = look === "glassy"

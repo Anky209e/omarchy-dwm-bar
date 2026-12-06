@@ -33,8 +33,8 @@ BarWidget {
   onModuleNameChanged: {inject();reportKeyboard()}
   Component.onCompleted:reportKeyboard()
   Component.onDestruction:if(telemetry && moduleName==="omarchy.keyboard-layout")telemetry.reportKeyboard(monitorName,null)
-  implicitWidth: collapsed || !keyboardHasContent || contentHidden ? 0 : content.item ? content.item.implicitWidth : 0
-  implicitHeight:barSize
+  implicitWidth: collapsed || !keyboardHasContent || contentHidden ? 0 : (root.vertical ? barSize : (content.item ? content.item.implicitWidth : 0))
+  implicitHeight: collapsed || !keyboardHasContent || contentHidden ? 0 : (root.vertical ? (content.item ? content.item.implicitHeight : barSize) : barSize)
   readonly property bool opened:!!content.item && content.item.opened===true
   function open(){
     if(moduleName==="omarchy.keyboard-layout" && keyboardAvailable) {
@@ -56,5 +56,5 @@ BarWidget {
   onFixedEdgeChanged:inject()
   onUnderFullscreenChanged:inject()
   clip: true
-  Loader {id:content;sourceComponent:root.sourceComponent;width:root.width>0?root.width:(item?item.implicitWidth:0);height:root.height>0?root.height:root.barSize;anchors.verticalCenter:parent.verticalCenter;onLoaded:{root.inject();root.reportKeyboard()}}
+  Loader {id:content;sourceComponent:root.sourceComponent;width:root.width>0?root.width:(item?item.implicitWidth:0);height:root.height>0?root.height:(item?item.implicitHeight:root.barSize);anchors.centerIn:parent;onLoaded:{root.inject();root.reportKeyboard()}}
 }

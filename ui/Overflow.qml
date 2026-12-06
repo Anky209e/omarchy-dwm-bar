@@ -28,7 +28,7 @@ BarWidget {
   readonly property bool hasControls:!!telemetry && (telemetry.settings.showIndicators || telemetry.settings.showConnections || extraControls.length>0 || hasTrayItems)
   visible:telemetry && telemetry.modeFor(monitorName)==="full" && telemetry.compactFor(monitorName) && hasControls
   readonly property int openPanelIndicatorWidth:Style.space(12)
-  implicitWidth:Style.bar.statusSlot
+  implicitWidth:root.vertical?barSize:Style.bar.statusSlot
   implicitHeight:barSize
   function open(){if(visible)opened=true}
   function close(){opened=false}
@@ -37,7 +37,7 @@ BarWidget {
   WidgetButton {
     id:button
     anchors.fill:parent
-    fixedWidth:Style.bar.statusSlot
+    fixedWidth:root.vertical?root.barSize:Style.bar.statusSlot
     fixedHeight:root.barSize
     bar:root.bar;text:"󰇘";labelVisible:false;pressScale:1
     active:root.opened;activeColor:Commons.Color.accent

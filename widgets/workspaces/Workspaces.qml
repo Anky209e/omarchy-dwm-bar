@@ -284,7 +284,7 @@ BarWidget {
         horizontalMargin: 6
         verticalPadding: 6
         fixedWidth: root.vertical ? root.barSize : Style.space(21)
-        fixedHeight: root.barSize
+        fixedHeight: root.vertical ? Style.bar.statusSlot : root.barSize
         onPressed: function(button) {
           if (button === Qt.RightButton) Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "omarchy.menu"])
           else if (button === Qt.LeftButton) root.focusWorkspace(modelData)
@@ -296,7 +296,8 @@ BarWidget {
       bar: root.bar
       text: root.activeMode === "floating" ? "><>" : root.activeMode === "scrolling" ? "|||" : "[]="
       tooltipText: "Layout: " + (root.activeMode === "floating" ? "floating" : root.activeMode === "scrolling" ? "scrolling" : "tiled") + " · Click to cycle"
-      fixedHeight: root.barSize
+      fixedWidth: root.vertical ? root.barSize : -1
+      fixedHeight: root.vertical ? Style.bar.statusSlot : root.barSize
       horizontalMargin: 6
       pressScale: 1
       onPressed: root.cycleLayout()

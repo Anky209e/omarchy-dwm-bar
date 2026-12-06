@@ -21,7 +21,7 @@ BarWidget {
   readonly property string artist:player?String(player.trackArtist || "").slice(0,256):""
   readonly property string album:player?String(player.trackAlbum || "").slice(0,256):""
   visible:!telemetry || (telemetry.modeFor(monitorName)!=="hidden" && telemetry.settings.showMusic)
-  implicitWidth:Math.max(Style.space(64), Math.min(Style.space(telemetry?telemetry.settings.musicWidth:240), screen ? screen.width * 0.24 : Style.space(240)))
+  implicitWidth:root.vertical?barSize:Math.max(Style.space(64), Math.min(Style.space(telemetry?telemetry.settings.musicWidth:240), screen ? screen.width * 0.24 : Style.space(240)))
   implicitHeight:barSize
   Commons.Translations {id:strings;directory:Qt.resolvedUrl("i18n")}
   readonly property var themePalette: telemetry ? telemetry.themePalette : ({green:Commons.Color.accent,blue:Commons.Color.accent,magenta:Commons.Color.accent,cyan:Commons.Color.accent,yellow:Commons.Color.accent,red:Commons.Color.urgent,muted:Commons.Color.bar.text})
@@ -58,9 +58,10 @@ BarWidget {
     tooltipText:strings.t("hint")
     onPressed:function(mouseButton){if(mouseButton===Qt.RightButton)root.playPause();else if(mouseButton===Qt.MiddleButton){if(root.player && root.player.canGoNext)root.player.next()}else root.opened=!root.opened}
     Text {
-      anchors.fill:parent;anchors.leftMargin:Style.space(6);anchors.rightMargin:Style.space(6)
-      verticalAlignment:Text.AlignVCenter;textFormat:Text.PlainText;elide:Text.ElideRight
-      text:(root.playing?"󰐊 ":"󰝚 ")+(root.artist?strings.t("track").arg(root.title).arg(root.artist):root.title)
+      anchors.fill:parent;anchors.leftMargin:root.vertical?0:Style.space(6);anchors.rightMargin:root.vertical?0:Style.space(6)
+      horizontalAlignment:root.vertical?Text.AlignHCenter:Text.AlignLeft
+      verticalAlignment:Text.AlignVCenter;textFormat:Text.PlainText;elide:root.vertical?Text.ElideNone:Text.ElideRight
+      text:root.vertical?(root.playing?"󰐊":"󰝚"):((root.playing?"󰐊 ":"󰝚 ")+(root.artist?strings.t("track").arg(root.title).arg(root.artist):root.title))
       color:root.playing?themePalette.green:Commons.Color.bar.text
       opacity:root.playing?1:0.7
       font.family:Style.font.family;font.pixelSize:Style.font.body

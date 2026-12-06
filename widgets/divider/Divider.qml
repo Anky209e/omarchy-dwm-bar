@@ -18,9 +18,10 @@ BarWidget {
     || (role==="temperature" && tempVisible && (clockVisible || cornerVisible))
     || (role==="status" && statusVisible && (tempVisible || clockVisible || cornerVisible))
   ))
-  implicitWidth: Style.space(5)
-  implicitHeight: barSize
+  implicitWidth: root.vertical ? barSize : Style.space(5)
+  implicitHeight: root.vertical ? Style.space(8) : barSize
   Text {
+    visible: !root.vertical
     anchors.centerIn: parent
     textFormat: Text.PlainText
     text: "|"
@@ -28,5 +29,13 @@ BarWidget {
     font.pixelSize: Style.font.body
     color: Commons.Color.bar.text
     opacity: 0.5
+  }
+  Rectangle {
+    visible: root.vertical
+    anchors.centerIn: parent
+    width: Style.space(16)
+    height: Math.max(1, Style.space(1))
+    color: Commons.Color.bar.text
+    opacity: 0.4
   }
 }
