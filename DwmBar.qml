@@ -56,8 +56,35 @@ OmarchyBar.Bar {
     "omarchy.keyboard-layout": "/shell/plugins/bar/widgets/KeyboardLayout.qml"
   })
   property var fallbackComponents: ({})
+  property var retiredFallbackComponents: ([])
+  property bool fallbackSyncQueued: false
+  // Wait until configureBar() populates inheritedRegistry/omarchyPath before
+  // compiling fallbacks, and retire swapped-out components asynchronously so a
+  // NativeSlot Loader never loses its QQmlComponent mid-transition.
+  function scheduleFallbackSync() {
+    if (fallbackSyncQueued) return
+    fallbackSyncQueued = true
+    Qt.callLater(runScheduledFallbackSync)
+  }
+  function runScheduledFallbackSync() {
+    fallbackSyncQueued = false
+    ensureFallbackComponents()
+  }
+  function destroyRetiredFallbacks() {
+    var list = retiredFallbackComponents
+    retiredFallbackComponents = ([])
+    for (var i = 0; i < list.length; i++) {
+      if (list[i]) list[i].destroy()
+    }
+  }
+  Timer {
+    id: retireFallbackTimer
+    interval: 250
+    repeat: false
+    onTriggered: root.destroyRetiredFallbacks()
+  }
   function ensureFallbackComponents() {
-    var base = "file:" + (root.omarchyPath || "/usr/share/omarchy")
+    var base = "file:" + String(root.omarchyPath || "/usr/share/omarchy").replace(/\/+$/, "")
     var changed = false
     var next = ({})
     for (var existing in fallbackComponents) next[existing] = fallbackComponents[existing]
@@ -80,24 +107,33 @@ OmarchyBar.Bar {
       }
     }
     if (changed) fallbackComponents = next
-    for (var i = 0; i < retired.length; i++) retired[i].destroy()
+    if (retired.length > 0) {
+      retiredFallbackComponents = retiredFallbackComponents.concat(retired)
+      retireFallbackTimer.restart()
+    }
   }
-  onInheritedRegistryChanged: ensureFallbackComponents()
-  onOmarchyPathChanged: ensureFallbackComponents()
+  onInheritedRegistryChanged: scheduleFallbackSync()
+  onOmarchyPathChanged: scheduleFallbackSync()
   Connections {
     target: root.inheritedRegistry
     ignoreUnknownSignals: true
-    function onWidgetsChanged() { root.ensureFallbackComponents() }
-    function onRevisionChanged() { root.ensureFallbackComponents() }
+    function onWidgetsChanged() { root.scheduleFallbackSync() }
+    function onRevisionChanged() { root.scheduleFallbackSync() }
   }
   Component.onDestruction: {
+    retireFallbackTimer.stop()
+    destroyRetiredFallbacks()
     for (var name in fallbackComponents) if (fallbackComponents[name]) fallbackComponents[name].destroy()
     fallbackComponents = ({})
   }
   function nativeComponent(name) {
-    if (inheritedRegistry && inheritedRegistry.widgets && inheritedRegistry.widgets[name] && inheritedRegistry.widgets[name].component)
-      return inheritedRegistry.widgets[name].component
-    return fallbackComponents[name] || null
+    var reg = inheritedRegistry
+    var rev = reg ? reg.revision : 0
+    var widgets = reg ? reg.widgets : null
+    var fb = fallbackComponents[name] || null
+    if (rev >= 0 && widgets && widgets[name] && widgets[name].component)
+      return widgets[name].component
+    return fb
   }
   function thicknessFor(screen) {
     if(screen && sharedTelemetry.modeFor(screen.name)==="hidden")return 0
@@ -223,7 +259,7 @@ OmarchyBar.Bar {
   }
   Component.onCompleted: {
     bindRegistry()
-    ensureFallbackComponents()
+    scheduleFallbackSync()
     applyBarConfig()
   }
 }

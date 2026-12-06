@@ -177,4 +177,35 @@ const dividerSource=fs.readFileSync(path.join(repo,'widgets/divider/Divider.qml'
 assert(dividerSource.includes('clockVisible && cornerVisible'));
 assert(dividerSource.includes('clockAvailable'));
 assert(source.includes('nativeFallbackPaths') && source.includes('ensureFallbackComponents'));
+assert(source.includes('scheduleFallbackSync') && source.includes('retireFallbackTimer'));
+assert(!source.includes('retired[i].destroy()'),'Retired fallback components must not be destroyed synchronously mid-swap');
+const fallbackFnMatch=source.match(/function ensureFallbackComponents\(\) \{([\s\S]*?)\n  \}/);
+assert(fallbackFnMatch);
+const runEnsureFallbacks=new Function('with(this){'+fallbackFnMatch[1]+'}');
+const nativeFnMatch=source.match(/function nativeComponent\(name\) \{([\s\S]*?)\n  \}/);
+assert(nativeFnMatch);
+const runNativeComponent=new Function('name','with(this){'+nativeFnMatch[1]+'}');
+let destroyedFallbacks=0,timerRestarts=0,createdFallbacks=0;
+const fbClock={id:'fb-clock',destroy(){destroyedFallbacks++}};
+const hostedClock={id:'hosted-clock'};
+const fbCtx={
+  root:{omarchyPath:'/usr/share/omarchy'},
+  nativeFallbackPaths:{'omarchy.clock':'/shell/plugins/panels/clock/BarWidget.qml'},
+  fallbackComponents:{},
+  retiredFallbackComponents:[],
+  inheritedRegistry:{revision:0,widgets:{}},
+  retireFallbackTimer:{restart(){timerRestarts++}},
+  Component:{Ready:1,Error:3},
+  Qt:{createComponent(){createdFallbacks++;return{status:1,...fbClock}}},
+  console:{warn(){}}
+};
+runEnsureFallbacks.call(fbCtx);
+assert.equal(createdFallbacks,1);
+assert.equal(runNativeComponent.call(fbCtx,'omarchy.clock').id,'fb-clock');
+fbCtx.inheritedRegistry={revision:1,widgets:{'omarchy.clock':{component:hostedClock}}};
+runEnsureFallbacks.call(fbCtx);
+assert.equal(runNativeComponent.call(fbCtx,'omarchy.clock').id,'hosted-clock');
+assert.equal(destroyedFallbacks,0,'Swapped fallback component must wait for deferred timer destruction');
+assert.equal(timerRestarts,1);
+assert.equal(fbCtx.retiredFallbackComponents.length,1);
 console.log('Omarchy 4.6 workspace state, global hyprmoncfg focus, and fullscreen injection checks passed.');
