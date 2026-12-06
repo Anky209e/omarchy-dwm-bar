@@ -15,6 +15,7 @@ Item {
   ThemePalette { id:sharedPalette }
   readonly property QtObject themePalette:sharedPalette
   property bool globalWorkspacePlan:false
+  property bool clockAvailable:true
   FileView {
     path:(Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME")+"/.config")+"/hypr/hyprmoncfg-monitors.lua"
     watchChanges:true;printErrors:false

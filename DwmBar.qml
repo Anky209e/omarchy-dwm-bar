@@ -24,6 +24,7 @@ OmarchyBar.Bar {
     id: sharedTelemetry
     extraCount:root.configuredExtras.length
     shell: root.shell
+    clockAvailable: !root.inheritedRegistry || Object.keys(root.inheritedRegistry.widgets || {}).length === 0 || !!root.nativeComponent("omarchy.clock")
   }
 
   Component { id: tags; Tags.Workspaces { telemetry: sharedTelemetry } }

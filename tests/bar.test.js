@@ -173,4 +173,7 @@ assert(workspacesSource.includes('Hyprland.dispatch(expression)'));
 assert(workspacesSource.includes('if (root.globalPlan || root.blockOf(id) !== root.block)'));
 assert(slot.includes('underFullscreen'));
 assert(slot.includes('contentHidden'));
+const dividerSource=fs.readFileSync(path.join(repo,'widgets/divider/Divider.qml'),'utf8');
+assert(dividerSource.includes('clockVisible && cornerVisible'));
+assert(dividerSource.includes('clockAvailable'));
 console.log('Omarchy 4.6 workspace state, global hyprmoncfg focus, and fullscreen injection checks passed.');

@@ -9,7 +9,15 @@ BarWidget {
   property QtObject telemetry:null
   readonly property string monitorName:root.QsWindow.window && root.QsWindow.window.screen?root.QsWindow.window.screen.name:""
   readonly property string role:String(setting("role","clock"))
-  visible:!telemetry || (telemetry.modeFor(monitorName)==="full" && (role==="clock" || role==="temperature" && telemetry.settings.showTemperature || role==="status" && (telemetry.settings.showCpu || telemetry.settings.showRam || telemetry.settings.showGpu || telemetry.settings.showVolume)))
+  readonly property bool statusVisible: !telemetry || telemetry.settings.showCpu || telemetry.settings.showRam || telemetry.settings.showGpu || telemetry.settings.showVolume
+  readonly property bool tempVisible: !telemetry || telemetry.settings.showTemperature
+  readonly property bool clockVisible: !telemetry || telemetry.clockAvailable
+  readonly property bool cornerVisible: !telemetry || telemetry.settings.showIndicators || telemetry.settings.showConnections || telemetry.settings.showPlugins || telemetry.settings.showTray || telemetry.compactFor(monitorName)
+  visible:!telemetry || (telemetry.modeFor(monitorName)==="full" && (
+    (role==="clock" && clockVisible && cornerVisible)
+    || (role==="temperature" && tempVisible && (clockVisible || cornerVisible))
+    || (role==="status" && statusVisible && (tempVisible || clockVisible || cornerVisible))
+  ))
   implicitWidth: Style.space(5)
   implicitHeight: barSize
   Text {

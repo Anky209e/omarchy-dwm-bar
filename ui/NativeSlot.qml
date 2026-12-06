@@ -55,5 +55,6 @@ BarWidget {
   onSettingsChanged:inject()
   onFixedEdgeChanged:inject()
   onUnderFullscreenChanged:inject()
-  Loader {id:content;sourceComponent:root.sourceComponent;anchors.fill:parent;onLoaded:{root.inject();root.reportKeyboard()}}
+  clip: true
+  Loader {id:content;sourceComponent:root.sourceComponent;width:item?item.implicitWidth:0;height:root.barSize;onLoaded:{root.inject();root.reportKeyboard()}}
 }
