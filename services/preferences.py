@@ -12,6 +12,7 @@ DEFAULTS = {
     'showVolume': True, 'showTemperature': True, 'showIndicators': True,
     'showTray': True, 'showConnections': True, 'showMusic': True, 'showPlugins': True,
     'monitorDefault': 'full', 'monitors': {}, 'hiddenPlugins': [],
+    'trayPinned': [], 'trayHidden': [],
 }
 RANGES = {'fastInterval': (1, 30), 'gpuInterval': (2, 120), 'cpuWarn': (1, 100),
           'ramWarn': (1, 100), 'gpuWarn': (1, 100), 'tempWarm': (30, 110),
@@ -19,8 +20,14 @@ RANGES = {'fastInterval': (1, 30), 'gpuInterval': (2, 120), 'cpuWarn': (1, 100),
 MODES = ('full', 'minimal', 'hidden')
 
 
+def _clean_id_list(value, check):
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(item for item in value[:64] if isinstance(item, str) and 0 < len(item) <= 128 and check(item)))
+
+
 def normalize(raw):
-    result = dict(DEFAULTS, monitors={})
+    result = dict(DEFAULTS, monitors={}, hiddenPlugins=[], trayPinned=[], trayHidden=[])
     if not isinstance(raw, dict):
         return result
     for key, default in DEFAULTS.items():
@@ -32,13 +39,18 @@ def normalize(raw):
         elif isinstance(default, bool):
             if isinstance(value, bool): result[key] = value
         elif key == 'hiddenPlugins' and isinstance(value, list):
-            result[key] = list(dict.fromkeys(item for item in value[:64] if isinstance(item, str) and 0 < len(item) <= 128 and all(c.isalnum() or c in '.-_' for c in item)))
+            result[key] = _clean_id_list(value, lambda s: all(c.isalnum() or c in '.-_' for c in s))
+        elif key in ('trayPinned', 'trayHidden') and isinstance(value, list):
+            result[key] = _clean_id_list(value, lambda s: all(ord(c) >= 32 and ord(c) != 127 for c in s))
         elif key == 'monitorDefault' and value in MODES:
             result[key] = value
         elif key == 'monitors' and isinstance(value, dict):
             result[key] = {name: mode for name, mode in list(value.items())[:32]
                            if isinstance(name, str) and 0 < len(name) <= 128
                            and name not in ('__proto__', 'constructor', 'prototype') and mode in MODES}
+    hidden_set = set(result['trayHidden'])
+    if hidden_set:
+        result['trayPinned'] = [item for item in result['trayPinned'] if item not in hidden_set]
     result['tempHot'] = max(result['tempWarm'], result['tempHot'])
     return result
 

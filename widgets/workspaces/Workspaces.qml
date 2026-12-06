@@ -29,7 +29,9 @@ BarWidget {
   readonly property string monitorName: root.monitor ? root.monitor.name : ""
 
   // Connector -> block, from the file Hyprland keeps them in.
+  // Omarchy 4.6 writes monitors/workspaces; 4.5 wrote monitor-workspaces.
   property var blocks: ({})
+  property bool primaryBlocksLoaded: false
 
   function readBlocks(text) {
     var next = {}
@@ -42,12 +44,25 @@ BarWidget {
   }
 
   FileView {
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitor-workspaces"
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitors/workspaces"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    onLoaded: root.readBlocks(text())
-    onLoadFailed: root.readBlocks("")
+    onLoaded: { root.primaryBlocksLoaded = true; root.readBlocks(text()) }
+    onLoadFailed: {
+      root.primaryBlocksLoaded = false
+      legacyBlocksFile.reload()
+    }
+  }
+
+  FileView {
+    id: legacyBlocksFile
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitor-workspaces"
+    watchChanges: !root.primaryBlocksLoaded
+    printErrors: false
+    onFileChanged: if (!root.primaryBlocksLoaded) reload()
+    onLoaded: if (!root.primaryBlocksLoaded) root.readBlocks(text())
+    onLoadFailed: if (!root.primaryBlocksLoaded) root.readBlocks("")
   }
 
   function blockOf(id) {
@@ -83,21 +98,20 @@ BarWidget {
   // The first five of the monitor's own, and any of the rest that exist. After
   // them come workspaces that are only visiting: those of a monitor that is
   // unplugged, which had no room to join this one's.
+  readonly property var workspaceList: WorkspaceModel.workspaceIds(root.block,root.slots,Hyprland.workspaces.values,root.monitorName,root.globalPlan)
   function workspaceIds() {
-    return WorkspaceModel.workspaceIds(root.block,root.slots,Hyprland.workspaces.values,root.monitorName,root.globalPlan)
+    return root.workspaceList
   }
 
   function dispatch(expression) {
-    if (root.bar) root.bar.run("hyprctl dispatch " + Util.shellQuote(expression))
+    Hyprland.dispatch(expression)
   }
 
   function focusWorkspace(id) {
-    if(root.globalPlan) {
-      root.dispatch("o.workspaces.focus("+id+")")
-    } else if (root.blockOf(id) === root.block) {
-      root.dispatch("o.workspaces.focus(" + root.slotOf(id) + ", \"" + root.monitorName + "\")")
-    } else {
+    if (root.globalPlan || root.blockOf(id) !== root.block) {
       root.dispatch("hl.dsp.focus({ workspace = \"" + id + "\" })")
+    } else {
+      root.dispatch("o.workspaces.focus(" + root.slotOf(id) + ", \"" + root.monitorName + "\")")
     }
   }
 
@@ -119,17 +133,10 @@ BarWidget {
     if (target !== ids[index]) root.focusWorkspace(target)
   }
 
-  // The workspace each monitor shows carries its layout: a square tiles, a
-  // circle scrolls, and a triangle floats. Clicking it cycles to the next one,
-  // as Super + L does.
+  // The workspace each monitor shows carries its layout: []= tiles, ||| scrolls,
+  // and ><> floats. Clicking it cycles to the next one, as Super + L does.
   property string activeMode: "dwindle"
   property bool modeStale: false
-
-  function modeGlyph(mode) {
-    if (mode === "scrolling") return "󰝥"
-    if (mode === "floating") return "󰔶"
-    return "󱓻"
-  }
 
   // A layout only changes through the layout commands, which ask for a refresh,
   // or a config reload, so each workspace's mode is read once and cached rather
@@ -238,12 +245,12 @@ BarWidget {
     id: grid
     anchors.fill: parent
     anchors.rightMargin: root.trailingGap
-    columns: root.vertical ? 1 : root.workspaceIds().length + 1
+    columns: root.vertical ? 1 : root.workspaceList.length + 1
     columnSpacing: 0
     rowSpacing: root.vertical ? Style.space(2) : 0
 
     Repeater {
-      model: root.workspaceIds()
+      model: root.workspaceList
 
       WidgetButton {
         required property int modelData
@@ -252,7 +259,7 @@ BarWidget {
         readonly property bool occupied: workspace !== null && workspace.toplevels.values.length > 0
         readonly property bool shown: root.monitor !== null && root.monitor.activeWorkspace !== null && root.monitor.activeWorkspace.id === modelData
         readonly property int slot: root.slotOf(modelData)
-        readonly property bool firstGuest: !root.globalPlan && root.blockOf(modelData) !== root.block && index > 0 && root.blockOf(root.workspaceIds()[index - 1]) === root.block
+        readonly property bool firstGuest: !root.globalPlan && root.blockOf(modelData) !== root.block && index > 0 && root.blockOf(root.workspaceList[index - 1]) === root.block
         required property int index
 
         // A gap sets visiting workspaces apart from the monitor's own.
@@ -280,7 +287,7 @@ BarWidget {
         fixedHeight: root.barSize
         onPressed: function(button) {
           if (button === Qt.RightButton) Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "omarchy.menu"])
-          else root.focusWorkspace(modelData)
+          else if (button === Qt.LeftButton) root.focusWorkspace(modelData)
         }
         onWheelMoved: function(delta) { root.scrollWorkspaces(delta) }
       }
@@ -288,6 +295,7 @@ BarWidget {
     WidgetButton {
       bar: root.bar
       text: root.activeMode === "floating" ? "><>" : root.activeMode === "scrolling" ? "|||" : "[]="
+      tooltipText: "Layout: " + (root.activeMode === "floating" ? "floating" : root.activeMode === "scrolling" ? "scrolling" : "tiled") + " · Click to cycle"
       fixedHeight: root.barSize
       horizontalMargin: 6
       pressScale: 1

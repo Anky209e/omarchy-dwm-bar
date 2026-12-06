@@ -54,17 +54,27 @@ OmarchyBar.Bar {
   }
   ShellIpc {
     target:"dwm.bar.ui"
+    function pickTarget(id, fallbackFirst) {
+      var items=root.moduleWidgets(id),focused=Hyprland.focusedMonitor,firstVisible=null
+      for(var i=0;i<items.length;i++){
+        if(!items[i].visible)continue
+        if(!firstVisible)firstVisible=items[i]
+        if(!focused || items[i].monitorName===focused.name)return items[i]
+      }
+      if(firstVisible)return firstVisible
+      return fallbackFirst && items.length ? items[0] : null
+    }
     function control(id:string):bool {
       var allowed=["omarchy.network","omarchy.bluetooth","omarchy.audio","omarchy.power","omarchy.agents","omarchy.keyboard-layout"]
       for(var n=0;n<root.configuredExtras.length;n++)allowed.push(root.configuredExtras[n].id)
       if(allowed.indexOf(id)<0)return false
-      var items=root.moduleWidgets(id),focused=Hyprland.focusedMonitor
-      for(var i=0;i<items.length;i++)if(!focused || items[i].monitorName===focused.name){items[i].open();return true}
-      return false
+      var target=pickTarget(id,false)
+      if(!target)return false
+      target.open();return true
     }
     function overflow():void {
-      var items=root.moduleWidgets("dwm.overflow"),focused=Hyprland.focusedMonitor
-      for(var i=0;i<items.length;i++)if(!focused || items[i].monitorName===focused.name){items[i].open();return}
+      var target=pickTarget("dwm.overflow",false)
+      if(target)target.open()
     }
     function state():string {
       var result=[]
@@ -75,20 +85,16 @@ OmarchyBar.Bar {
       return JSON.stringify(result)
     }
     function settings():void {
-      var items=root.moduleWidgets("dwm.settings")
-      var focused=Hyprland.focusedMonitor
-      for(var i=0;i<items.length;i++)if(!focused || items[i].monitorName===focused.name){items[i].open();return}
-      if(items.length)items[0].open()
+      var target=pickTarget("dwm.settings",true)
+      if(target)target.open()
     }
     function close():void {
       var ids=["dwm.music","dwm.settings","dwm.overflow"]
       for(var n=0;n<ids.length;n++){var items=root.moduleWidgets(ids[n]);for(var i=0;i<items.length;i++)items[i].close()}
     }
     function music():void {
-      var items=root.moduleWidgets("dwm.music")
-      var focused=Hyprland.focusedMonitor
-      for(var i=0;i<items.length;i++)if(!focused || items[i].monitorName===focused.name){items[i].open();return}
-      if(items.length)items[0].open()
+      var target=pickTarget("dwm.music",true)
+      if(target)target.open()
     }
   }
 

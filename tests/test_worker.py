@@ -40,6 +40,11 @@ class PreferencesTests(unittest.TestCase):
         self.assertEqual(preferences.normalize({'hiddenPlugins':'omarchy.agents'})['hiddenPlugins'], [])
         self.assertEqual(len(preferences.normalize({'hiddenPlugins':['plugin.'+str(i) for i in range(100)]})['hiddenPlugins']),64)
 
+    def test_tray_pin_and_hide_preferences_are_bounded_and_disjoint(self):
+        value=preferences.normalize({'trayPinned':['discord','steam','bad\nid','steam'],'trayHidden':['steam','slack']})
+        self.assertEqual(value['trayPinned'], ['discord'])
+        self.assertEqual(value['trayHidden'], ['steam','slack'])
+
     def test_atomic_save_and_backup(self):
         with tempfile.TemporaryDirectory(prefix='dwm-preferences-') as directory:
             path = Path(directory) / 'settings.json'
@@ -99,6 +104,27 @@ class SleepTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);self.gpu(root);self.gpu(root,name='0000:00:02.0',status='active',vendor='0x8086')
             self.assertEqual(sensors.read_gpu(True,root)['status'],'sleep')
+
+    def test_unsupported_runtime_pm_and_hwmon_temp2_are_supported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);self.gpu(root,name='0000:01:00.0',status='unsupported')
+            with patch.object(sensors,'query',return_value='0, 44.96'):
+                value=sensors.read_gpu(True,root)
+                self.assertEqual(value['status'],'ok')
+                self.assertEqual(value['temperature'],45)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);device=self.gpu(root,status='active',vendor='0x1002')
+            hwmon=device/'hwmon/hwmon0';hwmon.mkdir(parents=True)
+            (hwmon/'temp2_input').write_text('61400')
+            value=sensors.read_gpu(True,root)
+            self.assertEqual(value['temperature'],61)
+            self.assertEqual(value['status'],'ok')
+
+    def test_missing_nvidia_smi_reports_missing_instead_of_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);self.gpu(root,name='0000:01:00.0',status='active')
+            with patch.object(sensors,'query',return_value=''), patch.object(sensors.shutil,'which',return_value=None):
+                self.assertEqual(sensors.read_gpu(True,root)['status'],'missing')
 
 
 class ArtworkTests(unittest.TestCase):

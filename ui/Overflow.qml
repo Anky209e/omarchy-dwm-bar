@@ -20,8 +20,9 @@ BarWidget {
   readonly property var extraControls:telemetry && telemetry.settings.showPlugins?pluginEntries.filter(function(e){return telemetry.pluginVisible(e.id)}):[]
   readonly property bool hasTrayItems: {
     if(!telemetry || !telemetry.settings.showTray)return false
+    var hidden=telemetry.settings.trayHidden || []
     var items=SystemTray.items.values
-    for(var i=0;i<items.length;i++)if(items[i].status!==Status.Passive && !TrayModel.ownedByOmarchy(items[i],root.bar?root.bar.layoutConfig:null))return true
+    for(var i=0;i<items.length;i++)if(items[i].status!==Status.Passive && hidden.indexOf(String(items[i].id || ""))<0 && !TrayModel.ownedByOmarchy(items[i],root.bar?root.bar.layoutConfig:null))return true
     return false
   }
   readonly property bool hasControls:!!telemetry && (telemetry.settings.showIndicators || telemetry.settings.showConnections || extraControls.length>0 || hasTrayItems)
@@ -57,14 +58,15 @@ BarWidget {
   KeyboardPanel {
     id:panel
     anchorItem:button;bar:root.bar;owner:root;open:root.opened
-    contentWidth:Style.space(330)
+    contentWidth:fittedContentWidth(Style.space(330))
     contentHeight:fittedContentHeight(panel.loadedContentHeight)
     focusTarget:panel.loadedContent ? panel.loadedContent.focusItem : null
     content: Component {
     QQC.ScrollView {
       property alias focusItem:column
-      implicitHeight:Math.min(Style.space(550),column.implicitHeight)
-      width:parent.width;height:Math.min(Style.space(550),column.implicitHeight)
+      readonly property real maxScrollHeight:Math.min(Style.space(550), Math.max(Style.space(180), panel.availableCardHeight > 0 ? panel.availableCardHeight - panel.verticalContentInset : Style.space(550)))
+      implicitHeight:Math.min(maxScrollHeight,column.implicitHeight)
+      width:parent.width;height:Math.min(maxScrollHeight,column.implicitHeight)
       contentWidth:availableWidth;clip:true
     Column {
       id:column;width:parent.width;spacing:Style.space(8)
@@ -102,7 +104,7 @@ BarWidget {
         }
       }
       PlainLabel {visible:root.hasTrayItems;text:strings.t("trayItems");font.bold:true}
-      Tray.Tray {bar:root.bar;telemetry:root.telemetry;inDrawer:true;settings:({});width:Math.min(implicitWidth,column.width);height:implicitHeight}
+      Tray.Tray {bar:root.bar;telemetry:root.telemetry;inDrawer:true;drawerAnchor:button;drawerOwner:root;settings:({});width:Math.min(implicitWidth,column.width);height:implicitHeight}
     }
     }
     }

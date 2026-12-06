@@ -39,11 +39,14 @@ class Worker:
         self.paused = True
         self.fast_enabled = self.gpu_enabled = True
         self.next_fast = self.next_gpu = time.monotonic()
+        self.fast_follow_up = None
+        self.has_fast_baseline = False
         self.fast_count = self.gpu_count = 0
         self.cava = None
         self.cava_config = None
         self.cava_buffer = b''
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self.art_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.art = None
         self.pending_art = None
         self.art_cancelled = False
@@ -58,8 +61,13 @@ class Worker:
 
     def sample_fast(self, manual=False):
         self.fast_count += 1
-        try: emit('hardware', status='ok', data=hardware(manual), at=time.time(), count=self.fast_count)
-        except (OSError, ValueError, KeyError, IndexError): emit('hardware', status='error', at=time.time(), count=self.fast_count)
+        try:
+            emit('hardware', status='ok', data=hardware(manual), at=time.time(), count=self.fast_count)
+            if not manual and not self.has_fast_baseline:
+                self.has_fast_baseline = True
+                self.fast_follow_up = time.monotonic() + 0.25
+        except (OSError, ValueError, KeyError, IndexError):
+            emit('hardware', status='error', at=time.time(), count=self.fast_count)
 
     def sample_gpu(self):
         self.gpu_count += 1
@@ -100,7 +108,7 @@ class Worker:
         else:
             self.art_cancelled = False
             self.art_id = str(message.get('request', ''))[:4096]
-            self.art = self.executor.submit(fetch, message.get('url', ''), self.settings['remoteArtwork'])
+            self.art = self.art_executor.submit(fetch, message.get('url', ''), self.settings['remoteArtwork'])
 
     def command(self, message):
         command = message.get('command')
@@ -128,10 +136,17 @@ class Worker:
         elif command == 'pause':
             was = self.paused
             self.paused = self.settings['gameMode'] or message.get('paused') is True
-            if self.paused: self.visualizer(False)
-            if was and not self.paused: self.next_fast = self.next_gpu = time.monotonic()
+            if self.paused:
+                self.visualizer(False)
+                self.has_fast_baseline = False
+            if was and not self.paused:
+                self.has_fast_baseline = False
+                self.next_fast = self.next_gpu = time.monotonic()
         elif command == 'refresh':
-            self.sample_fast(True); self.sample_gpu()
+            self.has_fast_baseline = False
+            self.sample_fast(False)
+            self.fast_follow_up = time.monotonic() + 0.25
+            self.sample_gpu()
         elif command == 'settings':
             patch = message.get('patch', {})
             if isinstance(patch, dict):
@@ -142,7 +157,10 @@ class Worker:
                     self.settings = candidate
                     self.paused = self.settings['gameMode']
                     if self.paused or not self.settings['visualizer']: self.visualizer(False)
-                    if was_paused and not self.paused: self.next_fast = self.next_gpu = time.monotonic()
+                    if self.paused: self.has_fast_baseline = False
+                    if was_paused and not self.paused:
+                        self.has_fast_baseline = False
+                        self.next_fast = self.next_gpu = time.monotonic()
                     self.send_settings()
                 except OSError: emit('settingsError')
         elif command == 'reload':
@@ -162,6 +180,7 @@ class Worker:
                 if not self.paused:
                     if self.fast_enabled:deadlines.append(max(0,self.next_fast-now))
                     if self.gpu_enabled:deadlines.append(max(0,self.next_gpu-now))
+                if self.fast_follow_up is not None:deadlines.append(max(0,self.fast_follow_up-now))
                 delay=min(deadlines,default=30)
                 if self.art or self.tray_jobs: delay = min(delay, 0.1)
                 if self.pixmap_jobs:delay=min(delay,.02)
@@ -216,6 +235,11 @@ class Worker:
                         message, self.pending_art = self.pending_art, None
                         self.request_art(message)
                 now = time.monotonic()
+                if self.fast_follow_up is not None and now >= self.fast_follow_up:
+                    self.fast_follow_up = None
+                    self.sample_fast(False)
+                    if not self.paused and self.fast_enabled:
+                        self.next_fast = time.monotonic() + self.settings['fastInterval']
                 if not self.paused and self.fast_enabled and now >= self.next_fast:
                     self.sample_fast(); self.next_fast = time.monotonic() + self.settings['fastInterval']
                 if not self.paused and self.gpu_enabled and now >= self.next_gpu:
@@ -223,6 +247,7 @@ class Worker:
         finally:
             self.stop_cava()
             self.executor.shutdown(wait=False, cancel_futures=True)
+            self.art_executor.shutdown(wait=False, cancel_futures=True)
             self.pixmap_executor.shutdown(wait=False,cancel_futures=True)
 
 

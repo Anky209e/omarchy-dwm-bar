@@ -11,7 +11,11 @@ spec.loader.exec_module(telemetry)
 class TelemetryTests(unittest.TestCase):
     def test_bad_sensor_values_fail_closed(self):
         self.assertEqual(telemetry.parse_gpu('28, 48\n'), {'available': True, 'gpu': 28, 'temperature': 48})
-        for raw in ['101, 48', '28, 151', 'N/A, N/A', '<img src=x>', '28, -1']:
+        self.assertEqual(telemetry.parse_gpu('0, 44.96\n'), {'available': True, 'gpu': 0, 'temperature': 45})
+        self.assertEqual(telemetry.parse_gpu('28.6, 48.4\n'), {'available': True, 'gpu': 29, 'temperature': 48})
+        self.assertEqual(telemetry.parse_gpu('[N/A], 44.96\n'), {'available': True, 'gpu': -1, 'temperature': 45})
+        self.assertEqual(telemetry.parse_gpu('35, [Not Supported]\n'), {'available': True, 'gpu': 35, 'temperature': -1})
+        for raw in ['101, 48', '28, 151', 'N/A, N/A', '[N/A], [N/A]', '<img src=x>', '28, -1']:
             self.assertEqual(telemetry.parse_gpu(raw), {'available': False})
 
     def test_cpu_guest_time_is_not_counted_twice(self):

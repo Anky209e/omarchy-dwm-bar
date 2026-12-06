@@ -13,7 +13,7 @@ function configuredExtras(layout, registry) {
       var entry = typeof entries[j] === "string" ? {id: entries[j]} : entries[j]
       if (!entry || typeof entry.id !== "string") continue
       var id = entry.id
-      if (core.indexOf(id) >= 0 || id.indexOf("dwm.") === 0 || seen[id]) continue
+      if (core.indexOf(id) >= 0 || id.indexOf("dwm.") === 0 || id.indexOf("anky.") === 0 || id === "whitewebdev.flat-tray" || seen[id]) continue
       if (!registry || !registry[id] || !registry[id].component) continue
       seen[id] = true
       result.push(JSON.parse(JSON.stringify(entry)))

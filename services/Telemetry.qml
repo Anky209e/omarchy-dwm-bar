@@ -23,7 +23,7 @@ Item {
     onLoadFailed:root.globalWorkspacePlan=false
   }
   property var shell: null
-  property var settings: ({fastInterval:2,gpuInterval:5,cpuWarn:90,ramWarn:90,gpuWarn:95,tempWarm:75,tempHot:85,musicWidth:240,overflowAlways:false,gameMode:false,sleepAware:true,visualizer:true,remoteArtwork:false,showCpu:true,showRam:true,showGpu:true,showVolume:true,showTemperature:true,showIndicators:true,showTray:true,showConnections:true,showMusic:true,showPlugins:true,monitorDefault:"full",monitors:{},hiddenPlugins:[]})
+  property var settings: ({fastInterval:2,gpuInterval:5,cpuWarn:90,ramWarn:90,gpuWarn:95,tempWarm:75,tempHot:85,musicWidth:240,overflowAlways:false,gameMode:false,sleepAware:true,visualizer:true,remoteArtwork:false,showCpu:true,showRam:true,showGpu:true,showVolume:true,showTemperature:true,showIndicators:true,showTray:true,showConnections:true,showMusic:true,showPlugins:true,monitorDefault:"full",monitors:{},hiddenPlugins:[],trayPinned:[],trayHidden:[]})
   property var hardware: ({total:0,idle:0,cpu:-1,ram:-1})
   property var gpu: ({available:false,gpu:-1,temperature:-1})
   property string fastState: "loading"
@@ -58,8 +58,8 @@ Item {
   }
   readonly property bool fastWanted: fullOutputVisible && (settings.showCpu || settings.showRam)
   readonly property bool gpuWanted: fullOutputVisible && (settings.showGpu || settings.showTemperature)
-  onFastWantedChanged: syncWorker()
-  onGpuWantedChanged: syncWorker()
+  onFastWantedChanged: { if(fastWanted){now=Date.now();fastAt=now} syncWorker() }
+  onGpuWantedChanged: { if(gpuWanted){now=Date.now();gpuAt=now} syncWorker() }
   readonly property bool hardwarePaused: settings.gameMode === true
   readonly property string hardwareStatus: hardwarePaused ? "paused" : fastState === "ok" && now-fastAt > Math.max(10000,settings.fastInterval*3000) ? "stale" : fastState
   readonly property string gpuStatus: hardwarePaused ? "paused" : gpuState === "ok" && now-gpuAt > Math.max(15000,settings.gpuInterval*3000) ? "stale" : gpuState
@@ -140,6 +140,26 @@ Item {
     if(at<0)next.push(name);else next.splice(at,1)
     save({hiddenPlugins:next})
   }
+  function toggleTrayPin(id) {
+    var p=(settings.trayPinned || []).slice(), h=(settings.trayHidden || []).slice()
+    var at=p.indexOf(id)
+    if(at>=0)p.splice(at,1)
+    else {
+      p.push(id)
+      var hi=h.indexOf(id);if(hi>=0)h.splice(hi,1)
+    }
+    save({trayPinned:p,trayHidden:h})
+  }
+  function toggleTrayHide(id) {
+    var p=(settings.trayPinned || []).slice(), h=(settings.trayHidden || []).slice()
+    var at=h.indexOf(id)
+    if(at>=0)h.splice(at,1)
+    else {
+      h.push(id)
+      var pi=p.indexOf(id);if(pi>=0)p.splice(pi,1)
+    }
+    save({trayPinned:p,trayHidden:h})
+  }
   function resetAppearance() {
     save({fastInterval:2,gpuInterval:5,cpuWarn:90,ramWarn:90,gpuWarn:95,tempWarm:75,tempHot:85,musicWidth:240,showCpu:true,showRam:true,showGpu:true,showVolume:true,showTemperature:true,showIndicators:true,showTray:true,showConnections:true,showMusic:true,showPlugins:true,hiddenPlugins:[]})
   }
@@ -197,7 +217,8 @@ Item {
         var next={};for(var key in data.values)if(["btop","htop","top","nvtop","cava","nvidia-smi"].indexOf(key)>=0)next[key]=data.values[key]===true
         capabilities=next
       } else if(data.event==="settings") {
-        settings=data.values;settingsReady=true;settingsError=false;savedAt=Date.now();syncWorker();if(musicOpen)requestArt()
+        var wasReady=settingsReady
+        settings=data.values;settingsReady=true;settingsError=false;if(wasReady)savedAt=Date.now();syncWorker();if(musicOpen)requestArt()
       } else if(data.event==="settingsError")settingsError=true
       else if(data.event==="hardware") {
         fastState=data.status;fastRequests=Number(data.count)||0
@@ -207,6 +228,7 @@ Item {
         gpuVendor=data.data && typeof data.data.vendor==="string"?data.data.vendor.slice(0,32):""
         gpuDevice=data.data && typeof data.data.device==="string"?data.data.device.slice(0,32):""
         if(data.status==="ok"){gpu=Model.gpu(data.data);gpuAt=Date.now()}
+        else gpu=({available:false,gpu:-1,temperature:-1})
       } else if(data.event==="art" && data.request===artRequest) {
         artSource=typeof data.source==="string" && data.source.indexOf("file://")===0 ? data.source:"";artState=data.status
       } else if(data.event==="spectrum" && Array.isArray(data.bars) && data.bars.length===16) {
@@ -221,7 +243,7 @@ Item {
 
   Process {
     id:worker
-    command:["python","-u",Qt.resolvedUrl("worker.py").toString().replace("file://","")]
+    command:["python","-B","-u",Qt.resolvedUrl("worker.py").toString().replace("file://","")]
     stdinEnabled:true
     running:true
     stdout:SplitParser { onRead:function(line){root.apply(line)} }

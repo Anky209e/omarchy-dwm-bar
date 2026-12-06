@@ -43,12 +43,27 @@ def hardware(snapshot=False):
     return result
 
 
+def _parse_gpu_metric(token, maximum):
+    value = token.strip()
+    if re.fullmatch(r'\[(?:n/a|not supported)\]', value, re.IGNORECASE):
+        return -1
+    if not re.fullmatch(r'\d{1,3}(?:\.\d+)?', value):
+        return None
+    number = round(float(value))
+    return number if 0 <= number <= maximum else None
+
+
 def parse_gpu(raw):
-    match = re.fullmatch(r'\s*(\d{1,3})\s*,\s*(\d{1,3})\s*', raw)
-    if not match:
+    if not isinstance(raw, str):
         return {'available': False}
-    load, temperature = map(int, match.groups())
-    return {'available': True, 'gpu': load, 'temperature': temperature} if load <= 100 and temperature <= 150 else {'available': False}
+    parts = raw.split(',')
+    if len(parts) != 2:
+        return {'available': False}
+    load = _parse_gpu_metric(parts[0], 100)
+    temperature = _parse_gpu_metric(parts[1], 150)
+    if load is None or temperature is None or (load < 0 and temperature < 0):
+        return {'available': False}
+    return {'available': True, 'gpu': load, 'temperature': temperature}
 
 
 

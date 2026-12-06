@@ -21,7 +21,7 @@ BarWidget {
   readonly property string artist:player?String(player.trackArtist || "").slice(0,256):""
   readonly property string album:player?String(player.trackAlbum || "").slice(0,256):""
   visible:!telemetry || (telemetry.modeFor(monitorName)!=="hidden" && telemetry.settings.showMusic)
-  implicitWidth:Math.max(Style.space(64), Math.min(Style.space(telemetry?telemetry.settings.musicWidth:240), screen ? screen.width * 0.14 : Style.space(240)))
+  implicitWidth:Math.max(Style.space(64), Math.min(Style.space(telemetry?telemetry.settings.musicWidth:240), screen ? screen.width * 0.24 : Style.space(240)))
   implicitHeight:barSize
   Commons.Translations {id:strings;directory:Qt.resolvedUrl("i18n")}
   readonly property var themePalette: telemetry ? telemetry.themePalette : ({green:Commons.Color.accent,blue:Commons.Color.accent,magenta:Commons.Color.accent,cyan:Commons.Color.accent,yellow:Commons.Color.accent,red:Commons.Color.urgent,muted:Commons.Color.bar.text})
@@ -39,12 +39,18 @@ BarWidget {
   function playPause(){if(player && player.canTogglePlaying)player.togglePlaying()}
   function timeLabel(seconds){var n=Math.max(0,Math.floor(Number(seconds)||0));return Commons.I18n.formatNumber(Math.floor(n/60))+":"+Commons.I18n.formatNumber(n%60).padStart(2,Commons.I18n.formatNumber(0))}
   function toggleLoop(){if(player && player.loopSupported)player.loopState=player.loopState===MprisLoopState.None?MprisLoopState.Playlist:player.loopState===MprisLoopState.Playlist?MprisLoopState.Track:MprisLoopState.None}
+  function syncPosition(){if((!panel.loadedContent || !panel.loadedContent.progressDragging) && root.player && root.player.positionSupported)root.position=root.player.position}
   onPlayerChanged:position=player && player.positionSupported?player.position:0
-  Connections {target:root.player;ignoreUnknownSignals:true;function onPositionChanged(){if(root.opened && (!panel.loadedContent || !panel.loadedContent.progressDragging) && root.player)root.position=root.player.position}}
+  Connections {
+    target:root.player;ignoreUnknownSignals:true
+    function onPositionChanged(){if(root.opened)root.syncPosition()}
+    function onTrackTitleChanged(){root.position=root.player && root.player.positionSupported?root.player.position:0}
+    function onLengthChanged(){root.syncPosition()}
+  }
   onOpenedChanged:{if(telemetry)telemetry.setMusicOpen(monitorName,opened);if(player)position=player.position}
   onVisibleChanged:if(!visible)close()
   Component.onDestruction:if(telemetry)telemetry.setMusicOpen(monitorName,false)
-  Timer {interval:1000;running:root.opened && root.playing;repeat:true;onTriggered:if(root.player)root.position=root.player.position}
+  Timer {interval:1000;running:root.opened && root.playing;repeat:true;onTriggered:root.syncPosition()}
   WidgetButton {
     id:button
     anchors.fill:parent
@@ -70,7 +76,7 @@ BarWidget {
     id:panel
     focusTarget: panel.loadedContent
     anchorItem:button;owner:musicPanelOwner;bar:root.bar;open:root.opened
-    contentWidth:Style.space(400)
+    contentWidth:fittedContentWidth(Style.space(400))
     contentHeight:fittedContentHeight(panel.loadedContentHeight)
     content: Component {
     Column {

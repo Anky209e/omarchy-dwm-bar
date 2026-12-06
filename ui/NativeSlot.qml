@@ -23,6 +23,7 @@ BarWidget {
     || (content.item.inputLabel!=="" && (content.item.multipleInputs || (content.item.layoutLabel!=="" && content.item.multipleLayouts)))
   readonly property bool keyboardAvailable: moduleName==="omarchy.keyboard-layout" && !!content.item && keyboardHasContent
   readonly property string keyboardLabel: moduleName==="omarchy.keyboard-layout" && content.item && "inputLabel" in content.item ? String(content.item.inputLabel).slice(0,32) : ""
+  readonly property bool contentHidden: !!content.item && root.visible && !!root.QsWindow.window && root.QsWindow.window.visible && !content.item.visible
   function reportKeyboard() {
     if(telemetry && moduleName==="omarchy.keyboard-layout")telemetry.reportKeyboard(monitorName,{available:keyboardAvailable,label:keyboardLabel})
   }
@@ -32,7 +33,7 @@ BarWidget {
   onModuleNameChanged: {inject();reportKeyboard()}
   Component.onCompleted:reportKeyboard()
   Component.onDestruction:if(telemetry && moduleName==="omarchy.keyboard-layout")telemetry.reportKeyboard(monitorName,null)
-  implicitWidth: collapsed || !keyboardHasContent ? 0 : content.item ? content.item.implicitWidth : 0
+  implicitWidth: collapsed || !keyboardHasContent || contentHidden ? 0 : content.item ? content.item.implicitWidth : 0
   implicitHeight:barSize
   readonly property bool opened:!!content.item && content.item.opened===true
   function open(){
@@ -48,9 +49,11 @@ BarWidget {
     target.bar=root.bar;target.moduleName=root.moduleName
     if("settings" in target)target.settings=root.settings
     if("fixedEdge" in target)target.fixedEdge=root.fixedEdge
+    if("underFullscreen" in target)target.underFullscreen=root.underFullscreen
   }
   onBarChanged:inject()
   onSettingsChanged:inject()
   onFixedEdgeChanged:inject()
+  onUnderFullscreenChanged:inject()
   Loader {id:content;sourceComponent:root.sourceComponent;anchors.fill:parent;onLoaded:{root.inject();root.reportKeyboard()}}
 }

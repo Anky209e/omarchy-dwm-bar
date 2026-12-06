@@ -18,7 +18,8 @@ QtObject {
     return 0.2126*channel(c.r)+0.7152*channel(c.g)+0.0722*channel(c.b)
   }
   function readable(value) {
-    var c=Qt.tint(value, "transparent"), bg=Commons.Color.background
+    var bg=(Commons.Color.bar && Commons.Color.bar.background && Commons.Color.bar.background.a>=0.99)?Commons.Color.bar.background:Commons.Color.background
+    var c=Qt.tint(value, "transparent")
     var a=luminance(c), b=luminance(bg)
     if((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5)return c
     var target=b<0.179?Qt.rgba(1,1,1,1):Qt.rgba(0,0,0,1)
@@ -39,7 +40,7 @@ QtObject {
     values = next
   }
   property FileView file: FileView {
-    path: Quickshell.env("HOME") + "/.local/state/omarchy/current/theme/colors.toml"
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/current/theme/colors.toml"
     watchChanges: true
     printErrors: false
     onLoaded: root.parse(text())

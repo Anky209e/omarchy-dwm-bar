@@ -86,8 +86,8 @@ assert(settingsPanel.includes('key:"gameMode"'));
 console.log('Manual game-mode and consistent icon regressions passed.');
 
 const layouts=require('../services/LayoutModel.js');
-const registered={'omarchy.agents':{component:{}},'crmne.hyprmoncfg':{component:{}},'omarchy.clock':{component:{}},'dwm.settings':{component:{}}};
-const configured={centerEnd:[{id:'omarchy.agents',custom:'keep'}],right:[{id:'crmne.hyprmoncfg',profile:'desk'},{id:'omarchy.agents'},{id:'omarchy.clock'},{id:'missing.plugin'},{id:'dwm.settings'}]};
+const registered={'omarchy.agents':{component:{}},'crmne.hyprmoncfg':{component:{}},'omarchy.clock':{component:{}},'dwm.settings':{component:{}},'whitewebdev.flat-tray':{component:{}},'anky.dwm-status':{component:{}}};
+const configured={centerEnd:[{id:'omarchy.agents',custom:'keep'}],right:[{id:'crmne.hyprmoncfg',profile:'desk'},{id:'omarchy.agents'},{id:'omarchy.clock'},{id:'missing.plugin'},{id:'dwm.settings'},{id:'whitewebdev.flat-tray'},{id:'anky.dwm-status'}]};
 const beforeConfigured=JSON.stringify(configured);
 const extras=layouts.configuredExtras(configured,registered);
 assert.deepEqual(extras,[{id:'omarchy.agents',custom:'keep'},{id:'crmne.hyprmoncfg',profile:'desk'}]);
@@ -154,4 +154,23 @@ const overflowSource=fs.readFileSync(path.join(repo,'ui/Overflow.qml'),'utf8');
 assert(overflowSource.includes('&& hasControls'));
 assert(overflowSource.includes('root.keyboard.available'));
 assert(overflowSource.includes('root.launch("omarchy.keyboard-layout",root.monitorName)'));
+assert(overflowSource.includes('drawerAnchor:button'));
 console.log('Compact keyboard routing passed: native layouts, input methods and unavailable control.');
+
+const statusSource=fs.readFileSync(path.join(repo,'widgets/status/Status.qml'),'utf8');
+const tempSource=fs.readFileSync(path.join(repo,'widgets/temperature/Temperature.qml'),'utf8');
+assert(statusSource.includes('Util.wheelSteps(root.volWheelAccumulator'));
+assert(statusSource.includes('status==="paused"?(value>=0?""'));
+assert(tempSource.includes('sensorStatus === "paused" ? (temperature >= 0 ? "ok" : rawSensorStatus)'));
+assert(musicPanel.includes('progressDragging') && musicPanel.includes('onTriggered:root.syncPosition()'));
+assert(settingsPanel.includes('monitorDefault'));
+console.log('UI interaction and game-mode retained-value regressions passed.');
+
+const workspacesSource=fs.readFileSync(path.join(repo,'widgets/workspaces/Workspaces.qml'),'utf8');
+assert(workspacesSource.includes('/omarchy/monitors/workspaces'));
+assert(workspacesSource.includes('/omarchy/monitor-workspaces'));
+assert(workspacesSource.includes('Hyprland.dispatch(expression)'));
+assert(workspacesSource.includes('if (root.globalPlan || root.blockOf(id) !== root.block)'));
+assert(slot.includes('underFullscreen'));
+assert(slot.includes('contentHidden'));
+console.log('Omarchy 4.6 workspace state, global hyprmoncfg focus, and fullscreen injection checks passed.');

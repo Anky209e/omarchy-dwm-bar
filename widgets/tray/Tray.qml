@@ -12,6 +12,8 @@ BarWidget {
   moduleName: "dwm.tray"
 
   property bool inDrawer:false
+  property Item drawerAnchor:null
+  property var drawerOwner:null
   property QtObject telemetry:null
   readonly property string monitorName:root.QsWindow.window && root.QsWindow.window.screen?root.QsWindow.window.screen.name:""
   readonly property bool allowed:!telemetry || (telemetry.modeFor(monitorName)==="full" && telemetry.settings.showTray)
@@ -22,8 +24,8 @@ BarWidget {
   property var activeTrayAnchor: null
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
-  readonly property var pinnedIds: settings.pinned instanceof Array ? settings.pinned : []
-  readonly property var hiddenIds: settings.hidden instanceof Array ? settings.hidden : []
+  readonly property var pinnedIds: telemetry && Array.isArray(telemetry.settings.trayPinned) ? telemetry.settings.trayPinned : (settings.pinned instanceof Array ? settings.pinned : [])
+  readonly property var hiddenIds: telemetry && Array.isArray(telemetry.settings.trayHidden) ? telemetry.settings.trayHidden : (settings.hidden instanceof Array ? settings.hidden : [])
   readonly property var pinnedItems: bucket("pinned")
   readonly property var drawerItems: bucket("drawer")
   readonly property var allItems: bucket("all")
@@ -131,7 +133,7 @@ BarWidget {
     // otherwise get torn down.
     resetTrayMenu()
     activeTrayItem = item
-    activeTrayAnchor = anchorItem
+    activeTrayAnchor = root.inDrawer && root.drawerAnchor ? root.drawerAnchor : anchorItem
     trayMenuOpen = true
   }
 
@@ -184,10 +186,17 @@ BarWidget {
   function bucket(category) {
     var values = SystemTray.items.values
     var result = []
+    var seen = Object.create(null)
     for (var i = 0; i < values.length; i++) {
       var item = values[i]
       if (item.status === Status.Passive) continue
       if (ownedByOmarchy(item)) continue
+      var iid = String(item.id || "")
+      if (iid !== "") {
+        var sig = iid + "\u0000" + String(item.title || "") + "\u0000" + String(item.tooltipTitle || "") + "\u0000" + String(item.icon || "")
+        if (seen[sig]) continue
+        seen[sig] = true
+      }
       if (category === "all") {
         result.push(item)
         continue
@@ -198,12 +207,17 @@ BarWidget {
   }
 
   function persistTrayState(pinned, hidden) {
+    if (telemetry) {
+      telemetry.save({trayPinned: pinned, trayHidden: hidden})
+      return
+    }
     if (!root.bar || !root.bar.shell || typeof root.bar.shell.updateEntryInline !== "function") return
     var id = root.moduleName || "whitewebdev.flat-tray"
     root.bar.shell.updateEntryInline(id, { id: id, pinned: pinned, hidden: hidden })
   }
 
   function togglePin(iid) {
+    if (telemetry) { telemetry.toggleTrayPin(iid); return }
     var p = pinnedIds.slice(), h = hiddenIds.slice()
     var idx = p.indexOf(iid)
     if (idx !== -1) p.splice(idx, 1)
@@ -216,6 +230,7 @@ BarWidget {
   }
 
   function toggleHide(iid) {
+    if (telemetry) { telemetry.toggleTrayHide(iid); return }
     var p = pinnedIds.slice(), h = hiddenIds.slice()
     var idx = h.indexOf(iid)
     if (idx !== -1) h.splice(idx, 1)
@@ -848,8 +863,8 @@ BarWidget {
 
     TrayIcon {
       anchors.centerIn: parent
-      width: Style.space(12)
-      height: Style.space(12)
+      width: root.inDrawer ? Style.space(16) : Style.bar.iconSize
+      height: root.inDrawer ? Style.space(16) : Style.bar.iconSize
       icon: trayItemRoot.modelData.icon
       applicationIcon: TrayModel.applicationIcon(trayItemRoot.modelData)
       identity:String(trayItemRoot.modelData.id || "")
@@ -875,10 +890,12 @@ BarWidget {
           mouse.accepted = true
         } else if (mouse.button === Qt.MiddleButton) {
           trayItemRoot.modelData.secondaryActivate()
+          if (root.inDrawer && root.drawerOwner && root.drawerOwner.close) root.drawerOwner.close()
         } else if (trayItemRoot.modelData.onlyMenu) {
           trayItemRoot.displayMenu(mouse)
         } else {
           trayItemRoot.modelData.activate()
+          if (root.inDrawer && root.drawerOwner && root.drawerOwner.close) root.drawerOwner.close()
         }
       }
       onWheel: function(wheel) {

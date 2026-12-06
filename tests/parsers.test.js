@@ -60,4 +60,6 @@ assert.equal(trayModel.applicationIcon({id:'discord_status_icon_1',title:''}),'d
 assert.equal(trayModel.applicationIcon({id:'com.discordapp.Discord'}),'discord');
 assert.equal(trayModel.applicationIcon({id:'/tmp/discord.png',title:'other'}),'');
 assert.equal(trayModel.applicationIcon({id:'image://icon//tmp/fifo'}),'');
+assert(trayModel.ownedByOmarchy({id:'dropbox'},{centerEnd:[{id:'omarchy.dropbox'}]}));
+assert(trayModel.ownedByOmarchy({id:'superwhisper'},{tray:[{id:'superwhisper.panel'}]}));
 console.log('Discord fallback uses only the fixed installed discord theme icon.');

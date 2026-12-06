@@ -1,5 +1,6 @@
 """Read one stable PCI GPU, without opening devices or changing permissions."""
 from pathlib import Path
+import shutil
 from telemetry import parse_gpu, query
 
 VENDORS = {'0x10de':'NVIDIA', '0x1002':'AMD', '0x8086':'Intel'}
@@ -21,10 +22,13 @@ def power(device):
     try: value=(device/'power/runtime_status').read_text().strip()
     except OSError:return 'unknown'
     if value in ('suspended','suspending'):return 'sleep'
-    return 'active' if value=='active' else 'unknown'
+    # 'unsupported' means runtime PM is disabled for the device, so it stays powered on.
+    return 'active' if value in ('active','unsupported','resuming') else 'unknown'
 
 def temperature(device):
-    for file in sorted((device/'hwmon').glob('hwmon*/temp1_input')):
+    files=sorted((device/'hwmon').glob('hwmon*/temp*_input'),key=lambda p:(p.parent.name,len(p.name),p.name))
+    for file in files:
+        if not file.name[4:-6].isdigit():continue
         try:
             value=int(file.read_text().strip())/1000
             if 0<=value<=150:return round(value)
@@ -42,7 +46,13 @@ def read_gpu(sleep_aware=True,sysroot=Path('/sys/bus/pci/devices')):
         # Address the same PCI device whose power state was checked, not index 0.
         raw=query(['nvidia-smi','--query-gpu=utilization.gpu,temperature.gpu','--format=csv,noheader,nounits','-i',device.name])
         sample=parse_gpu(raw)
-        return dict(base | sample,status='ok' if sample.get('available') else 'error')
+        if sample.get('available'):
+            return dict(base | sample,status='ok')
+        if shutil.which('nvidia-smi') is None:
+            temp=temperature(device)
+            if temp>=0:return dict(base | {'temperature':temp},available=True,status='ok')
+            return dict(base,available=False,status='missing')
+        return dict(base | sample,status='error')
     busy=-1
     if vendor=='0x1002':
         try:

@@ -12,9 +12,14 @@ BarWidget {
   readonly property var prefs:telemetry?telemetry.settings:({showCpu:true,showRam:true,showGpu:true,showVolume:true,cpuWarn:90,ramWarn:90,gpuWarn:95})
   visible:!telemetry || (telemetry.modeFor(monitorName)==="full" && (prefs.showCpu || prefs.showRam || prefs.showGpu || prefs.showVolume))
   readonly property string fastStatus:telemetry?telemetry.hardwareStatus:"loading"
+  readonly property string rawFastStatus:telemetry?telemetry.fastState:"loading"
+  readonly property string rawGpuStatus:telemetry?(telemetry.gpuState==="ok" && telemetry.gpu.gpu<0?"missing":telemetry.gpuState):"loading"
   readonly property string gpuStatus:telemetry?(telemetry.gpuStatus==="ok" && telemetry.gpu.gpu<0?"missing":telemetry.gpuStatus):"loading"
-  function valueText(key,value,status){
-    var code=status==="paused"?"PAU":status==="error"?"ERR":status==="sleep"?"SLP":status==="missing" || status==="unknown"?"N/A":status==="stale"?"…":value<0?"—":""
+  function stateCode(status) {
+    return status==="error"?"ERR":status==="sleep"?"SLP":status==="missing" || status==="unknown"?"N/A":status==="stale"?"…":""
+  }
+  function valueText(key,value,status,rawStatus){
+    var code=status==="paused"?(value>=0?"":stateCode(rawStatus)||"PAU"):(stateCode(status)||(value<0?"—":""))
     return code?strings.t("sensorState").arg(strings.t("label."+key)).arg(code):strings.t(key).arg(Commons.I18n.formatNumber(value))
   }
   function statusHint(status){return strings.t("state."+status)}
@@ -28,6 +33,7 @@ BarWidget {
   implicitHeight: barSize
   readonly property var themePalette: telemetry ? telemetry.themePalette : ({green:Commons.Color.accent,blue:Commons.Color.accent,magenta:Commons.Color.accent,cyan:Commons.Color.accent,yellow:Commons.Color.accent,red:Commons.Color.urgent,muted:Commons.Color.bar.text})
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  property real volWheelAccumulator: 0
   function monitor(button, program) {
     if (button === Qt.RightButton) { if (telemetry) telemetry.refreshHardware() }
     else if(telemetry)telemetry.launchMonitor(program === "nvtop")
@@ -54,7 +60,7 @@ BarWidget {
     Block {
       visible:root.prefs.showCpu
       reservedText: strings.t("cpu").arg(Commons.I18n.formatNumber(100))
-      text: root.valueText("cpu",root.cpu,root.fastStatus)
+      text: root.valueText("cpu",root.cpu,root.fastStatus,root.rawFastStatus)
       foreground: root.fastStatus==="error" ? themePalette.red : root.fastStatus!=="ok" ? themePalette.muted : root.cpu >= root.prefs.cpuWarn ? themePalette.red : themePalette.green
       tooltipText: root.statusHint(root.fastStatus)
       onPressed: function(button) { root.monitor(button, "btop") }
@@ -63,7 +69,7 @@ BarWidget {
     Block {
       visible:root.prefs.showRam
       reservedText: strings.t("ram").arg(Commons.I18n.formatNumber(100))
-      text: root.valueText("ram",root.ram,root.fastStatus)
+      text: root.valueText("ram",root.ram,root.fastStatus,root.rawFastStatus)
       foreground: root.fastStatus==="error" ? themePalette.red : root.fastStatus!=="ok" ? themePalette.muted : root.ram >= root.prefs.ramWarn ? themePalette.red : themePalette.blue
       tooltipText: root.statusHint(root.fastStatus)
       onPressed: function(button) { root.monitor(button, "btop") }
@@ -72,7 +78,7 @@ BarWidget {
     Block {
       visible:root.prefs.showGpu
       reservedText: strings.t("gpu").arg(Commons.I18n.formatNumber(100))
-      text: root.valueText("gpu",root.gpu,root.gpuStatus)
+      text: root.valueText("gpu",root.gpu,root.gpuStatus,root.rawGpuStatus)
       foreground: root.gpuStatus==="error" ? themePalette.red : root.gpuStatus!=="ok" || !root.gpuAvailable ? themePalette.muted : root.gpu >= root.prefs.gpuWarn ? themePalette.red : themePalette.magenta
       tooltipText: root.statusHint(root.gpuStatus)
       onPressed: function(button) { root.monitor(button, "nvtop") }
@@ -80,15 +86,20 @@ BarWidget {
     Block { visible:root.prefs.showGpu && root.prefs.showVolume; text:"|";interactive:false;fixedWidth:Style.space(4);horizontalMargin:0;opacity:0.3 }
     Block {
       visible:root.prefs.showVolume
-      reservedText: strings.t("volume").arg("100%")
+      fixedWidth: Math.ceil(Math.max(blockMetrics.advanceWidth(strings.t("volume").arg("100%")), blockMetrics.advanceWidth(strings.t("volume").arg(strings.t("muted"))))) + Style.space(2)
       text: strings.t("volume").arg(root.muted ? strings.t("muted") : root.volume)
       foreground: root.muted ? themePalette.muted : themePalette.cyan
+      tooltipText: strings.t("volumeHint")
       onPressed: function(button) {
         if (button === Qt.RightButton) Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
         else Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "omarchy.audio"])
       }
       onWheelMoved: function(delta) {
-        if (delta !== 0) Quickshell.execDetached(["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", delta > 0 ? "5%+" : "5%-"])
+        var wheel = Util.wheelSteps(root.volWheelAccumulator, delta)
+        root.volWheelAccumulator = wheel.remainder
+        if (wheel.steps === 0) return
+        var pct = Math.min(100, Math.abs(wheel.steps) * 5) + "%" + (wheel.steps > 0 ? "+" : "-")
+        Quickshell.execDetached(["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", pct])
       }
     }
   }

@@ -7,6 +7,7 @@
   "gpuUnavailable": "GPU \u2014",
   "paused": "Game mode on \u00b7 Right click: sample once",
   "monitorHint": "Left click: monitor \u00b7 Right click: refresh hardware",
+  "volumeHint": "Left click: audio \u00b7 Right click: mute \u00b7 Scroll: volume",
   "state.ok": "Live reading \u00b7 Right click: refresh hardware",
   "state.paused": "Game mode on \u00b7 Right click: sample once",
   "state.sleep": "GPU asleep; polling skipped to avoid waking it",

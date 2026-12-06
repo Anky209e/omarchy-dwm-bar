@@ -61,16 +61,16 @@ The bar always sits at the top. It respects the current background setting: `oma
 | Recording | Open recording choices, or stop an active recording |
 | DND | Toggle notification silencing |
 | Native connection, audio and power icons | Open their normal panels |
-| Tray | Application actions and context menus |
+| Tray | Left/middle click activates; right click opens context menu (chevron right click pins/hides items) |
 | Gear | Open persistent bar settings |
 
 There is no window-title widget, DEV shortcut or focus timer.
 
 ## Settings and monitor layouts
 
-Click the gear at the right edge, or run `omarchy-shell dwm.bar.ui settings`. The theme-native panel is organized into General, Widgets and Displays tabs. General groups Game mode and GPU sleep toggles, polling/size controls and warning thresholds. Hover a toggle for its description. Visualizer and Cover art controls live only in the music panel. Game mode is manual-only; there are no game-class rules or automatic detection.
+Click the gear at the right edge, or run `omarchy-shell dwm.bar.ui settings`. The theme-native panel is organized into General, Widgets and Displays tabs. General groups Game mode, Force drawer and GPU sleep toggles, polling/size controls, warning thresholds, and detected GPU/monitor/visualizer diagnostics. Hover or Tab to a toggle for its description. Visualizer and Cover art controls live only in the music panel. Game mode is manual-only; there are no game-class rules or automatic detection.
 
-Preferences are validated and saved atomically in `~/.config/omarchy/dwm-bar.json` (under `XDG_CONFIG_HOME` when set). The prior file is retained as `dwm-bar.json.bak`. Invalid values fall back to safe defaults; a failed save is shown in the panel. No manual configuration is required.
+Preferences (including display modes and tray pin/hide choices) are validated and saved atomically in `~/.config/omarchy/dwm-bar.json` (under `XDG_CONFIG_HOME` when set). The prior file is retained as `dwm-bar.json.bak`. Invalid values fall back to safe defaults; a failed save is shown in the panel. No manual configuration is required.
 
 Each connected display can use:
 
@@ -78,7 +78,7 @@ Each connected display can use:
 - **Minimal:** workspace tags, music and the settings button.
 - **Hidden:** no bar widgets and no reserved screen space.
 
-The default is Full on every display. Display choices persist by output name. If all bars are hidden, reopen the panel with `omarchy-shell dwm.bar.ui settings`. Native calendar, audio and connection panels keep their standard behavior.
+Displays also exposes **Default for new displays** (`monitorDefault`), defaulting to Full. Display choices persist by output name. If all bars are hidden, reopen the panel with `omarchy-shell dwm.bar.ui settings`. Native calendar, audio and connection panels keep their standard behavior.
 
 ## Music panel
 
@@ -108,13 +108,13 @@ All colors come from the current Omarchy palette; semantic colors fall back to t
 
 Requires Omarchy's Quickshell shell and plugin CLI, including the full-bar API, `qs.Ui` and `qs.Commons`. Older Waybar releases are unsupported. The bar extends the installed `/usr/share/omarchy/shell/plugins/bar/Bar.qml`, without modifying or copying packaged Omarchy source.
 
-Python 3, `awk`, GNU `timeout`, `wpctl` and a Nerd Font are normally provided by Omarchy. `btop` and `nvtop` are needed for monitoring shortcuts. Music uses MPRIS; without a compatible player the slot says “No music.” NVIDIA GPU index `0` is read through `nvidia-smi`; Intel/AMD GPU sensors are not implemented. Unsupported or missing readings display `—` and retain their space.
+Python 3, `wpctl` and a Nerd Font are normally provided by Omarchy. `btop` and `nvtop` are needed for monitoring shortcuts (falling back to `htop` or `top`). Music uses MPRIS; without a compatible player the slot says “No music.” GPU sensors select one GPU in stable PCI order (NVIDIA via `nvidia-smi` addressed by PCI bus ID, AMD via sysfs `gpu_busy_percent`/`hwmon`, Intel temperature via `hwmon`). Unsupported or missing readings display `N/A` or `—` and retain their space.
 
-One persistent Python worker serves every monitor. CPU and RAM are read directly from `/proc` inside that process, rather than launching Python or `awk` every interval. GPU utilization and temperature share one bounded `nvidia-smi` call. Volume follows PipeWire events; idle, night light and DND follow Omarchy service events. Screen-recording status retains one shared five-second check. Additional monitors do not add polling processes. There are no game-detection probes or process-environment scans.
+One persistent Python worker (`python -B -u`) serves every monitor. CPU and RAM are read directly from `/proc` inside that process, rather than launching subprocesses every interval. GPU utilization and temperature share one bounded query (accepting decimal `nvidia-smi` outputs and independent partial readings). Volume follows PipeWire events and uses touchpad-friendly step accumulation on scroll; idle, night light and DND follow Omarchy service events. Screen-recording status retains one shared five-second check. Additional monitors do not add polling processes. There are no game-detection probes or process-environment scans.
 
 ### GPU sleep and sensor health
 
-With sleep awareness enabled, the worker checks PCI runtime-power state using sysfs before any NVIDIA query. A suspended/suspending NVIDIA graphics device is left asleep; missing or unknown power information also prevents speculative queries. This is conservative on multi-NVIDIA systems because the bar never wakes hardware just to discover GPU index mapping. Turning off sleep awareness permits explicit querying. Hardware refresh while asleep still respects this setting.
+With sleep awareness enabled, the worker checks PCI runtime-power state (`power/runtime_status`) using sysfs before any NVIDIA query. A `suspended`/`suspending` device is left asleep (`SLP`); missing or unrecognized power information (`unknown`) also prevents speculative queries (`N/A`), while `unsupported` (runtime PM disabled) is treated as active. This is conservative on multi-NVIDIA systems because the bar never wakes hardware just to discover GPU index mapping. Turning off sleep awareness permits explicit querying. Hardware refresh while asleep still respects this setting.
 
 Fixed-width slots distinguish these states:
 
@@ -160,6 +160,21 @@ python scripts/check.py
 python scripts/check.py --runtime
 ```
 
+### Local development
+
+Symlink a local checkout directly into `~/.config/omarchy/plugins/anky.dwm-bar` without copying files or cloning over GitHub:
+
+```bash
+./scripts/dev.sh link      # validate, symlink checkout, rescan, and select anky.dwm-bar
+./scripts/dev.sh reload    # rescan and restart omarchy-shell after QML/Python edits
+./scripts/dev.sh status    # inspect symlink, active bar, and live dwm.bar telemetry
+./scripts/dev.sh doctor    # inspect GPU discovery, tools, and host API files
+./scripts/dev.sh check     # run unit/parser tests (--runtime for active bar geometry)
+./scripts/dev.sh unlink    # switch back to omarchy.bar and remove the dev symlink
+```
+
+Use `./scripts/dev.sh link --force` if an existing non-symlink install at `~/.config/omarchy/plugins/anky.dwm-bar` should be backed up to `.bak` and replaced with the symlink.
+
 The default check validates the single root manifest, bundled assets, numeric parsers, bounded theme input, plain-text music and consistent Nerd Font controls, complete runtime layout, preservation of prior settings, registry reinjection, GPU sleep without device access, settings validation/backups, artwork limits and allowlists, persistent-worker lifecycle and manual Game mode. `--runtime` additionally checks the active graphical bar's actual component geometry, including that no old companion widget is rendering. Neither command toggles desktop settings or starts recording. Node.js is required only for these tests.
 
 ## License
@@ -189,7 +204,7 @@ Full-bar third-party service access follows the installed Omarchy host API. This
 
 ## Adaptive drawer (2.5)
 
-The corner automatically collapses based on the output width, theme UI scale, configured add-on count and tray size. Workspaces, music, hardware readings, volume, date/time and settings stay on the bar. Click the three-dot Nerd icon for state toggles, native connection panels, configured plugins and tray icons. Tray icons wrap and long drawers scroll. General → Force drawer keeps it enabled on every display.
+The corner automatically collapses based on the output width, theme UI scale, configured add-on count and tray size. Workspaces, music, hardware readings, volume, date/time and settings stay on the bar. Click the three-dot Nerd icon for state toggles, native connection panels, configured plugins and tray icons. Tray icons wrap and long drawers scroll; clicking a tray icon activates it and closes the drawer, while right-clicking opens its context menu anchored to the drawer button. General → Force drawer keeps it enabled on every display.
 
 ![Controls drawer](docs/screenshots/overflow.png)
 
@@ -197,7 +212,7 @@ The corner automatically collapses based on the output width, theme UI scale, co
 
 ### Compatibility and verification
 
-Tested on Omarchy **4.5.0-3** with the Omarchy build of Quickshell **0.3.2**, on 2560×1440 at 1× and 1920×1080 at 1.2×. Other versions are unverified because this complete bar uses Omarchy's installed bar host API.
+Tested on Omarchy **4.5.0-3** and updated for **4.6.0-1** with the Omarchy build of Quickshell **0.3.2**, on 2560×1440 at 1× and 1920×1080 at 1.2×. Other versions are unverified because this complete bar uses Omarchy's installed bar host API.
 
 Run `python -B scripts/check.py --runtime` for automated checks. `python -B scripts/smoke.py --exercise` temporarily exercises the drawer, available native/add-on panels, Game mode pause/resume and monitor Full/Minimal profiles, then restores the affected preferences. This opens panels and temporarily changes the bar; it does not suspend the machine or change physical monitor layouts.
 
@@ -249,7 +264,7 @@ This is a workaround, not an automatic repair of Omarchy's remove command. A pro
 
 ## Workspace-plan compatibility
 
-The bar follows hyprmoncfg's generated global workspace plan when it disables Omarchy's monitor-local numbering. Global tags use their real workspace IDs; workspaces above 10 are not wrapped into duplicate 1–0 labels. Existing windows in old workspace IDs remain accessible and are not moved automatically. Without a global plan, the original per-monitor blocks remain in use. This detection only reads the generated configuration; it never changes keybindings or workspace rules.
+The bar reads Omarchy's monitor-workspace block mapping from `~/.local/state/omarchy/monitors/workspaces` (falling back to `~/.local/state/omarchy/monitor-workspaces` on older releases) and dispatches directly via `Hyprland.dispatch`. It also follows hyprmoncfg's generated global workspace plan (`o.workspaces.enabled = false` in `hyprmoncfg-monitors.lua`) when it disables Omarchy's monitor-local numbering. Global tags use their real workspace IDs without wrapping above 10 and focus directly via `hl.dsp.focus` so multi-monitor offsets are never applied. Existing windows in old workspace IDs remain accessible and are not moved automatically. Without a global plan, the original per-monitor blocks remain in use. This detection only reads the generated configuration; it never changes keybindings or workspace rules.
 
 Compact mode keeps keyboard switching available in the drawer when multiple layouts or input methods are active. Its label follows the native keyboard widget and the action uses the same native switching logic, without a second polling process. A single-layout setup has no keyboard button or reserved slot. The drawer itself disappears when all corner groups are disabled and no eligible tray/add-on content remains.
 
