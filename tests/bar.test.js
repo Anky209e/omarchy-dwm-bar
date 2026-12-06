@@ -228,4 +228,6 @@ assert(traySource.includes('chevronWidth + root.revealExtent'));
 assert(traySource.includes('chevronHeight + root.revealExtent'));
 assert(!traySource.includes('expandIcon.implicitWidth + root.drawerExtent'));
 assert(!traySource.includes('expandIcon.implicitHeight + root.drawerExtent'));
+assert(source.includes('extrasSignature'));
+assert(source.includes('Component { id: clock; Ui.NativeSlot { bar: root;'));
 console.log('Omarchy 4.6 workspace state, global hyprmoncfg focus, and fullscreen injection checks passed.');

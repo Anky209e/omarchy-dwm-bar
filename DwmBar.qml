@@ -37,15 +37,21 @@ OmarchyBar.Bar {
 
   Component { id: overflow; Ui.Overflow { telemetry:sharedTelemetry; pluginEntries:root.configuredExtras; onLaunch:function(id,monitor){var items=root.moduleWidgets(id);for(var i=0;i<items.length;i++)if(items[i].monitorName===monitor){items[i].open();return}} } }
   Component { id: settings; Ui.Settings { telemetry: sharedTelemetry; pluginEntries:root.configuredExtras } }
-  Component { id: clock; Ui.NativeSlot { telemetry: sharedTelemetry; role:"clock"; sourceComponent: root.nativeComponent("omarchy.clock") } }
-  Component { id: network; Ui.NativeSlot { telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.network") } }
-  Component { id: bluetooth; Ui.NativeSlot { telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.bluetooth") } }
-  Component { id: audio; Ui.NativeSlot { telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.audio") } }
-  Component { id: power; Ui.NativeSlot { telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.power") } }
-  Component { id: keyboard; Ui.NativeSlot { telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.keyboard-layout") } }
+  Component { id: clock; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; role:"clock"; sourceComponent: root.nativeComponent("omarchy.clock") } }
+  Component { id: network; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.network") } }
+  Component { id: bluetooth; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.bluetooth") } }
+  Component { id: audio; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.audio") } }
+  Component { id: power; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.power") } }
+  Component { id: keyboard; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.keyboard-layout") } }
   Component { id: pluginWidget; Ui.NativeSlot { telemetry: sharedTelemetry; role:"plugins"; sourceComponent: root.nativeComponent(moduleName) } }
   readonly property var configuredExtras: LayoutModel.configuredExtras(barConfig.layout, inheritedRegistry ? inheritedRegistry.widgets : {})
-  onConfiguredExtrasChanged: applyBarConfig()
+  property string extrasSignature: ""
+  onConfiguredExtrasChanged: {
+    var nextSig = JSON.stringify(configuredExtras)
+    if (nextSig === extrasSignature) return
+    extrasSignature = nextSig
+    applyBarConfig()
+  }
   readonly property var nativeComponents: ({"omarchy.clock":clock,"omarchy.network":network,"omarchy.bluetooth":bluetooth,"omarchy.audio":audio,"omarchy.power":power,"omarchy.keyboard-layout":keyboard})
   readonly property var nativeFallbackPaths: ({
     "omarchy.clock": "/shell/plugins/panels/clock/BarWidget.qml",
