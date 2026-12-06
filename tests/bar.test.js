@@ -176,4 +176,5 @@ assert(slot.includes('contentHidden'));
 const dividerSource=fs.readFileSync(path.join(repo,'widgets/divider/Divider.qml'),'utf8');
 assert(dividerSource.includes('clockVisible && cornerVisible'));
 assert(dividerSource.includes('clockAvailable'));
+assert(source.includes('nativeFallbackPaths') && source.includes('ensureFallbackComponents'));
 console.log('Omarchy 4.6 workspace state, global hyprmoncfg focus, and fullscreen injection checks passed.');

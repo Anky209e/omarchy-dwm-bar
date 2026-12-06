@@ -47,7 +47,58 @@ OmarchyBar.Bar {
   readonly property var configuredExtras: LayoutModel.configuredExtras(barConfig.layout, inheritedRegistry ? inheritedRegistry.widgets : {})
   onConfiguredExtrasChanged: applyBarConfig()
   readonly property var nativeComponents: ({"omarchy.clock":clock,"omarchy.network":network,"omarchy.bluetooth":bluetooth,"omarchy.audio":audio,"omarchy.power":power,"omarchy.keyboard-layout":keyboard})
-  function nativeComponent(name) { return inheritedRegistry && inheritedRegistry.widgets[name] ? inheritedRegistry.widgets[name].component : null }
+  readonly property var nativeFallbackPaths: ({
+    "omarchy.clock": "/shell/plugins/panels/clock/BarWidget.qml",
+    "omarchy.network": "/shell/plugins/panels/network/Panel.qml",
+    "omarchy.bluetooth": "/shell/plugins/panels/bluetooth/Panel.qml",
+    "omarchy.audio": "/shell/plugins/panels/audio/Panel.qml",
+    "omarchy.power": "/shell/plugins/panels/power/Panel.qml",
+    "omarchy.keyboard-layout": "/shell/plugins/bar/widgets/KeyboardLayout.qml"
+  })
+  property var fallbackComponents: ({})
+  function ensureFallbackComponents() {
+    var base = "file:" + (root.omarchyPath || "/usr/share/omarchy")
+    var changed = false
+    var next = ({})
+    for (var existing in fallbackComponents) next[existing] = fallbackComponents[existing]
+    var retired = []
+    for (var name in nativeFallbackPaths) {
+      var hosted = inheritedRegistry && inheritedRegistry.widgets && inheritedRegistry.widgets[name] && inheritedRegistry.widgets[name].component
+      if (hosted) {
+        if (next[name]) { retired.push(next[name]); delete next[name]; changed = true }
+        continue
+      }
+      if (!next[name]) {
+        var comp = Qt.createComponent(base + nativeFallbackPaths[name])
+        if (comp && comp.status === Component.Ready) {
+          next[name] = comp
+          changed = true
+        } else if (comp) {
+          if (comp.status === Component.Error) console.warn("DwmBar fallback widget failed:", name, comp.errorString())
+          comp.destroy()
+        }
+      }
+    }
+    if (changed) fallbackComponents = next
+    for (var i = 0; i < retired.length; i++) retired[i].destroy()
+  }
+  onInheritedRegistryChanged: ensureFallbackComponents()
+  onOmarchyPathChanged: ensureFallbackComponents()
+  Connections {
+    target: root.inheritedRegistry
+    ignoreUnknownSignals: true
+    function onWidgetsChanged() { root.ensureFallbackComponents() }
+    function onRevisionChanged() { root.ensureFallbackComponents() }
+  }
+  Component.onDestruction: {
+    for (var name in fallbackComponents) if (fallbackComponents[name]) fallbackComponents[name].destroy()
+    fallbackComponents = ({})
+  }
+  function nativeComponent(name) {
+    if (inheritedRegistry && inheritedRegistry.widgets && inheritedRegistry.widgets[name] && inheritedRegistry.widgets[name].component)
+      return inheritedRegistry.widgets[name].component
+    return fallbackComponents[name] || null
+  }
   function thicknessFor(screen) {
     if(screen && sharedTelemetry.modeFor(screen.name)==="hidden")return 0
     if(root.vertical || !screen)return root.barSize
@@ -119,7 +170,10 @@ OmarchyBar.Bar {
       var nativeWidgets = root.inheritedRegistry ? root.inheritedRegistry.widgets : {}
       for (var name in nativeWidgets) result[name] = nativeWidgets[name]
       for (var nativeName in root.nativeComponents) {
-        if(nativeWidgets[nativeName])result[nativeName]={component:root.nativeComponents[nativeName],metadata:nativeWidgets[nativeName].metadata}
+        if(nativeWidgets[nativeName] || root.fallbackComponents[nativeName]) {
+          var meta = nativeWidgets[nativeName] ? nativeWidgets[nativeName].metadata : ({firstParty: true})
+          result[nativeName]={component:root.nativeComponents[nativeName],metadata:meta}
+        }
       }
       for (var i = 0; i < root.configuredExtras.length; i++) {
         var pluginId = root.configuredExtras[i].id
@@ -169,6 +223,7 @@ OmarchyBar.Bar {
   }
   Component.onCompleted: {
     bindRegistry()
+    ensureFallbackComponents()
     applyBarConfig()
   }
 }
