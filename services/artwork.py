@@ -95,7 +95,8 @@ def write_private(directory,target,data):
 
 
 def default_cache():
-    return Path(os.environ.get('XDG_CACHE_HOME',str(Path.home()/'.cache')))/'omarchy/dwm-bar/art'
+    base = os.environ.get('XDG_CACHE_HOME') or str(Path.home() / '.cache')
+    return Path(base) / 'omarchy/dwm-bar/art'
 
 
 def secure_existing_cache():
@@ -120,7 +121,8 @@ def fetch(url, remote=True, cache=None):
 def fetch_private(url, remote, cache, directory):
     if not isinstance(url, str) or not 0 < len(url) <= 4096:
         return {'source': '', 'status': 'none'}
-    cache = cache or Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'omarchy/dwm-bar/art'
+    base_cache = os.environ.get('XDG_CACHE_HOME') or str(Path.home() / '.cache')
+    cache = cache or Path(base_cache) / 'omarchy/dwm-bar/art'
     try: parsed = urlsplit(url)
     except ValueError: return {'source':'','status':'blocked'}
     if parsed.scheme == 'file' and parsed.netloc in ('', 'localhost'):

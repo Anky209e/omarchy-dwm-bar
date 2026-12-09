@@ -59,6 +59,9 @@ Item {
     sectionSelected(order[(idx + delta + order.length) % order.length])
   }
 
+  onFrozenChanged: if (telemetry) telemetry.statsFrozen = frozen
+  Component.onDestruction: if (telemetry) telemetry.statsFrozen = false
+
   onOpenedChanged: {
     if (!opened) {
       frozen = false

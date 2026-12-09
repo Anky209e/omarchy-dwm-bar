@@ -331,6 +331,24 @@ class ResourceTests(unittest.TestCase):
                     self.assertFalse(second)
         finally:instance.executor.shutdown(wait=True,cancel_futures=True)
 
+    def test_async_details_collector_feeds_both_cpu_and_gpu(self):
+        instance=worker.Worker()
+        try:
+            with patch.object(worker,'cpu_details',return_value=({'cpu':12},{'total':100})), \
+                 patch.object(worker,'read_gpu_details',return_value={'available':True,'status':'ok','gpu':34,'temperature':49,'vendor':'NVIDIA','device':'0000:01:00.0','processes':[]}):
+                instance.details_enabled=True
+                instance.sample_details()
+                self.assertIsNotNone(instance.details_job)
+                had_base,fut=instance.details_job
+                self.assertFalse(had_base)
+                cpu_data,state,gpu_data=fut.result(timeout=2)
+                self.assertEqual(cpu_data['cpu'],12)
+                self.assertEqual(state,{'total':100})
+                self.assertEqual(gpu_data['gpu'],34)
+        finally:
+            instance.sampler_executor.shutdown(wait=True,cancel_futures=True)
+            instance.executor.shutdown(wait=False,cancel_futures=True)
+
 
 class PersistentWorkerTests(unittest.TestCase):
     def test_one_process_handles_configuration_refresh_pause_and_shutdown(self):

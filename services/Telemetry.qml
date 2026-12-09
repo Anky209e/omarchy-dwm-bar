@@ -123,6 +123,8 @@ Item {
   readonly property bool musicOpen: Object.keys(musicUsers).length>0
   property var statsUsers: ({})
   readonly property bool statsOpen: Object.keys(statsUsers).length>0
+  property bool statsFrozen: false
+  readonly property bool detailsWanted: statsOpen && !statsFrozen
   property string statsSection: "cpu"
   property string detailsStatus: "idle"
   property var detailsCpu: ({cores:[],coreCount:0,freqAvgMhz:-1,freqMaxMhz:-1,cpuTemp:-1,load:[],netRxBps:-1,netTxBps:-1,diskUsedGb:-1,diskTotalGb:-1,memTotalKb:0,memUsedKb:0,memAvailableKb:0,memAppsKb:0,memCachedKb:0,swapTotalKb:0,swapUsedKb:0,topCpu:[],topRam:[]})
@@ -198,7 +200,7 @@ Item {
     statsUsers=next
   }
   function syncWorker() {
-    send({command:"demand",fast:fastWanted,gpu:gpuWanted,details:statsOpen})
+    send({command:"demand",fast:fastWanted,gpu:gpuWanted,details:detailsWanted})
     send({command:"pause",paused:!settingsReady || hardwarePaused})
     send({command:"visualizer",enabled:visualizerWanted})
   }
@@ -209,7 +211,7 @@ Item {
     artSource="";artState=trackArt ? "loading":"none";artRequest=trackArt
     if(musicOpen && trackArt)send({command:"art",url:trackArt,request:trackArt})
   }
-  function refreshHardware() { send({command:"refresh",details:statsOpen}) }
+  function refreshHardware() { send({command:"refresh",details:detailsWanted}) }
   function terminatePid(pid) {
     var num = Number(pid)
     if (Number.isInteger(num) && num > 1) send({command:"signal",pid:num})
@@ -306,7 +308,8 @@ Item {
   }
   onHardwarePausedChanged: { hardware=Model.resetBaseline(hardware);syncGameModeDesktop(hardwarePaused);syncWorker() }
   onVisualizerWantedChanged: send({command:"visualizer",enabled:visualizerWanted})
-  onStatsOpenChanged: { if(!statsOpen)detailsStatus="idle";syncWorker() }
+  onStatsOpenChanged: { if(!statsOpen){statsFrozen=false;detailsStatus="idle"} syncWorker() }
+  onDetailsWantedChanged: syncWorker()
   onMusicOpenChanged: { if(musicOpen)requestArt();else {send({command:"artCancel"});artSource="";artState="none";artRequest=""} }
   onTrackArtChanged: { if(musicOpen)requestArt() }
 
@@ -321,10 +324,10 @@ Item {
   }
   Timer { id:restart;onTriggered:worker.running=true }
   Timer { interval:30000; running:worker.running; onTriggered:root.restartCount=0 }
-  Timer { interval:1000;running:(root.fastWanted || root.gpuWanted) && !root.hardwarePaused;repeat:true;onTriggered:root.now=Date.now() }
+  Timer { interval:3000;running:(root.fastWanted || root.gpuWanted) && !root.hardwarePaused;repeat:true;onTriggered:root.now=Date.now() }
   Process { id:recordingRead;command:["omarchy-capture-screenrecording","--status"];onExited:function(code){root.recording=code===0} }
   Process { id:recordAction;onExited:Qt.callLater(root.refreshRecording) }
-  Timer { interval:5000;running:true;repeat:true;triggeredOnStart:true;onTriggered:root.refreshRecording() }
+  Timer { interval:20000;running:root.settings.showIndicators && !root.hardwarePaused;repeat:true;triggeredOnStart:true;onTriggered:root.refreshRecording() }
   ShellIpc {
     target:"dwm.bar"
     function telemetry():string {return JSON.stringify({fastWanted:root.fastWanted,gpuWanted:root.gpuWanted,hardwarePaused:root.hardwarePaused,gameMode:root.hardwarePaused,gameModeInfo:root.gameModeInfo,fastRequests:root.fastRequests,gpuRequests:root.gpuRequests,cpu:root.hardware.cpu,ram:root.hardware.ram,gpu:root.gpu.gpu,temperature:root.gpu.temperature,volume:root.volumePercent,hardwareStatus:root.hardwareStatus,gpuStatus:root.gpuStatus,visualizer:root.spectrumState,artwork:root.artState,musicOpen:root.musicOpen,liveTrayFrames:root.liveTrayFrames,capabilities:root.capabilities,gpuVendor:root.gpuVendor,gpuDevice:root.gpuDevice,backendRunning:worker.running})}

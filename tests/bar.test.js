@@ -238,6 +238,10 @@ assert(settingsPanel.includes('setBarPosition') && settingsPanel.includes('setBa
 assert(settingsPanel.includes('root.barRoot || root.bar') && settingsPanel.includes('gameModeBanner'));
 assert(source.includes('barRoot: root') && source.includes('function setBarBackground(look)') && source.includes('function gamemode():void'));
 assert(service.includes('syncGameModeDesktop') && service.includes('data.event==="gameMode"'));
+assert(service.includes('statsFrozen') && service.includes('detailsWanted') && service.includes('interval:3000') && service.includes('interval:20000'));
+const workerSource=fs.readFileSync(path.join(repo,'services/worker.py'),'utf8');
+assert(workerSource.includes('sampler_executor') && workerSource.includes('framerate=15'));
+assert(statsPanelSource.includes('onFrozenChanged: if (telemetry) telemetry.statsFrozen = frozen'));
 assert(overflowSource.includes('controlLabel') && overflowSource.includes('metadataFor') && overflowSource.includes('columns:root.vertical?1:3'));
 assert(statusSource.includes('function toggleSection(section)') && statusSource.includes('Ui.StatsPanel'));
 assert(tempSource.includes('function toggleStatsPanel()') && tempSource.includes('Ui.StatsPanel'));

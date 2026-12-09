@@ -25,10 +25,11 @@ class GameModeTests(unittest.TestCase):
             calls = []
             current_profile = {'value': 'balanced'}
             hypr_vals = {
-                'animations:enabled': 1,
-                'decoration:blur:enabled': 1,
-                'decoration:shadow:enabled': 1,
-                'decoration:dim_inactive': 1,
+                'animations:enabled': True,
+                'decoration:blur:enabled': False,
+                'decoration:shadow:enabled': True,
+                'decoration:dim_inactive': False,
+                'render:direct_scanout': 0,
             }
 
             def fake_run(argv, env=None):
@@ -40,12 +41,40 @@ class GameModeTests(unittest.TestCase):
                     return types.SimpleNamespace(returncode=0, stdout='', stderr='')
                 if argv[:3] == ['hyprctl', '-j', 'getoption']:
                     key = argv[3]
-                    return types.SimpleNamespace(returncode=0, stdout=f'{{"int": {hypr_vals[key]}}}', stderr='')
+                    val = hypr_vals[key]
+                    if isinstance(val, bool):
+                        return types.SimpleNamespace(returncode=0, stdout=f'{{"bool": {str(val).lower()}}}', stderr='')
+                    return types.SimpleNamespace(returncode=0, stdout=f'{{"int": {val}}}', stderr='')
+                if argv[:2] == ['hyprctl', 'eval']:
+                    lua = argv[2]
+                    if 'animations = { enabled = false }' in lua:
+                        hypr_vals['animations:enabled'] = False
+                    elif 'animations = { enabled = true }' in lua:
+                        hypr_vals['animations:enabled'] = True
+                    if 'blur = { enabled = false }' in lua:
+                        hypr_vals['decoration:blur:enabled'] = False
+                    elif 'blur = { enabled = true }' in lua:
+                        hypr_vals['decoration:blur:enabled'] = True
+                    if 'shadow = { enabled = false }' in lua:
+                        hypr_vals['decoration:shadow:enabled'] = False
+                    elif 'shadow = { enabled = true }' in lua:
+                        hypr_vals['decoration:shadow:enabled'] = True
+                    if 'dim_inactive = false' in lua:
+                        hypr_vals['decoration:dim_inactive'] = False
+                    elif 'dim_inactive = true' in lua:
+                        hypr_vals['decoration:dim_inactive'] = True
+                    for val in (0, 1, 2):
+                        if f'direct_scanout = {val}' in lua:
+                            hypr_vals['render:direct_scanout'] = val
+                    return types.SimpleNamespace(returncode=0, stdout='ok\n', stderr='')
                 if argv[:2] == ['hyprctl', '--batch']:
                     for part in argv[2].split(';'):
                         tokens = part.strip().split()
                         if len(tokens) == 3 and tokens[0] == 'keyword':
-                            hypr_vals[tokens[1]] = int(tokens[2])
+                            if tokens[1] == 'render:direct_scanout':
+                                hypr_vals[tokens[1]] = int(tokens[2])
+                            else:
+                                hypr_vals[tokens[1]] = int(tokens[2]) != 0
                     return types.SimpleNamespace(returncode=0, stdout='ok\n', stderr='')
                 return types.SimpleNamespace(returncode=0, stdout='', stderr='')
 
@@ -58,7 +87,8 @@ class GameModeTests(unittest.TestCase):
                 self.assertEqual(enabled['hyprApplied'], True)
                 self.assertEqual(enabled['eppCount'], 2)
                 self.assertEqual(current_profile['value'], 'performance')
-                self.assertTrue(all(v == 0 for v in hypr_vals.values()))
+                self.assertFalse(hypr_vals['animations:enabled'])
+                self.assertEqual(hypr_vals['render:direct_scanout'], 1)
                 for epp in epp_files:
                     self.assertEqual(epp.read_text(encoding='utf-8').strip(), 'performance')
 
@@ -69,7 +99,10 @@ class GameModeTests(unittest.TestCase):
                 disabled = gamemode.disable(state_file=state_file, run=fake_run, env=env)
                 self.assertEqual(disabled['active'], False)
                 self.assertEqual(current_profile['value'], 'balanced')
-                self.assertTrue(all(v == 1 for v in hypr_vals.values()))
+                self.assertTrue(hypr_vals['animations:enabled'])
+                self.assertFalse(hypr_vals['decoration:blur:enabled'])
+                self.assertTrue(hypr_vals['decoration:shadow:enabled'])
+                self.assertEqual(hypr_vals['render:direct_scanout'], 0)
                 for epp in epp_files:
                     self.assertEqual(epp.read_text(encoding='utf-8').strip(), 'balance_performance')
                 self.assertFalse(state_file.exists())

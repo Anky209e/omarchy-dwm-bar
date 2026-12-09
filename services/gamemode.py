@@ -3,19 +3,22 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import stat
 import subprocess
-import tempfile
 
 HYPR_GAME_OVERRIDES = (
     ('animations:enabled', 0),
     ('decoration:blur:enabled', 0),
     ('decoration:shadow:enabled', 0),
     ('decoration:dim_inactive', 0),
+    ('render:direct_scanout', 1),
 )
 
+ALLOWED_HYPR_KEYS = frozenset(k for k, _ in HYPR_GAME_OVERRIDES)
 PROFILE_RE = re.compile(r'^[a-z0-9-]+$')
+EPP_RE = re.compile(r'^[a-z_]{1,32}$')
 
 
 def state_path(env=None):
@@ -37,38 +40,54 @@ def _default_run(argv, env=None):
 
 def _read_state(path):
     try:
-        info = path.lstat()
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
         return None
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
-        return None
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_size > 65536:
+                return None
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            return None
+        data = json.loads(raw.decode('utf-8'))
     except (OSError, ValueError, UnicodeDecodeError):
         return None
     return data if isinstance(data, dict) else None
 
 
 def _write_state(path, payload):
-    parent = path.parent
-    if parent.is_symlink() or path.is_symlink():
+    if path.is_symlink() or path.parent.is_symlink():
         return False
     try:
-        parent.mkdir(parents=True, exist_ok=True)
-        os.chmod(parent, 0o700)
-        fd, tmp = tempfile.mkstemp(prefix='.dwm-gm-', dir=str(parent))
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        dir_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
-            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-                json.dump(payload, handle)
-                handle.write('\n')
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, path)
-        except Exception:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-            raise
+            if os.fstat(dir_fd).st_uid != os.geteuid():
+                return False
+            try:
+                if stat.S_ISLNK(os.lstat(path.name, dir_fd=dir_fd).st_mode):
+                    return False
+            except FileNotFoundError:
+                pass
+            tmp = f'.dwm-gm-{secrets.token_hex(12)}.tmp'
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                    os.fchmod(handle.fileno(), 0o600)
+                    json.dump(payload, handle)
+                    handle.write('\n')
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp, path.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            finally:
+                try:
+                    os.unlink(tmp, dir_fd=dir_fd)
+                except FileNotFoundError:
+                    pass
+        finally:
+            os.close(dir_fd)
         return True
     except OSError:
         return False
@@ -99,19 +118,56 @@ def _get_hypr_option(key, run, env):
         parsed = json.loads(res.stdout)
     except ValueError:
         return None
-    if not isinstance(parsed, dict) or 'int' not in parsed:
+    if not isinstance(parsed, dict):
         return None
-    val = parsed.get('int')
-    return int(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
+    if 'bool' in parsed and isinstance(parsed.get('bool'), bool):
+        return 1 if parsed['bool'] else 0
+    if 'int' in parsed:
+        val = parsed.get('int')
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    return None
+
+
+def _build_hl_lua(pairs):
+    mapping = {k: v for k, v in pairs if k in ALLOWED_HYPR_KEYS}
+    parts = []
+    if 'animations:enabled' in mapping:
+        parts.append(f"animations = {{ enabled = {'true' if mapping['animations:enabled'] else 'false'} }}")
+    deco = []
+    if 'decoration:blur:enabled' in mapping:
+        deco.append(f"blur = {{ enabled = {'true' if mapping['decoration:blur:enabled'] else 'false'} }}")
+    if 'decoration:shadow:enabled' in mapping:
+        deco.append(f"shadow = {{ enabled = {'true' if mapping['decoration:shadow:enabled'] else 'false'} }}")
+    if 'decoration:dim_inactive' in mapping:
+        deco.append(f"dim_inactive = {'true' if mapping['decoration:dim_inactive'] else 'false'}")
+    if deco:
+        parts.append('decoration = { ' + ', '.join(deco) + ' }')
+    if 'render:direct_scanout' in mapping:
+        val = max(0, min(2, int(mapping['render:direct_scanout'])))
+        parts.append(f'render = {{ direct_scanout = {val} }}')
+    if not parts:
+        return ''
+    return 'hl.config({ ' + ', '.join(parts) + ' })'
 
 
 def _set_hypr_options(pairs, run, env):
-    if not pairs:
+    lua = _build_hl_lua(pairs)
+    if not lua:
         return False
-    batch = ' ; '.join(f'keyword {key} {val}' for key, val in pairs)
+    try:
+        res = run(['hyprctl', 'eval', lua], env=env)
+        if res.returncode == 0 and res.stdout.strip().lower() == 'ok':
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    batch = ';'.join(f'keyword {key} {int(val)}' for key, val in pairs if key in ALLOWED_HYPR_KEYS)
+    if not batch:
+        return False
     try:
         res = run(['hyprctl', '--batch', batch], env=env)
-        return res.returncode == 0
+        out = (res.stdout or '').lower()
+        return res.returncode == 0 and 'unknown request' not in out and 'error' not in out
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -151,10 +207,17 @@ def _apply_cpu_epp(target='performance', restore_map=None, cpufreq_glob='/sys/de
     changed = 0
     if restore_map is not None:
         for path_str, prev in restore_map.items():
+            if not isinstance(path_str, str) or not isinstance(prev, str) or not EPP_RE.fullmatch(prev.strip()):
+                continue
             path = Path(path_str)
+            if path.name != 'energy_performance_preference':
+                continue
             try:
-                if path.is_file() and not path.is_symlink() and os.access(path, os.W_OK):
-                    path.write_text(str(prev).strip() + '\n', encoding='utf-8')
+                fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+                with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                        continue
+                    stream.write(prev.strip() + '\n')
                     changed += 1
             except OSError:
                 pass
@@ -247,7 +310,11 @@ def disable(state_file=None, run=None, env=None):
     runner = run or _default_run
     hypr_prev = existing.get('hypr')
     if existing.get('hyprApplied') and isinstance(hypr_prev, dict) and hypr_prev and _can_hypr(env):
-        pairs = [(k, int(v)) for k, v in hypr_prev.items() if isinstance(k, str) and isinstance(v, (int, float))]
+        pairs = [
+            (k, int(v))
+            for k, v in hypr_prev.items()
+            if k in ALLOWED_HYPR_KEYS and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= int(v) <= 2
+        ]
         _set_hypr_options(pairs, runner, env)
 
     prev_profile = existing.get('previousPowerProfile')

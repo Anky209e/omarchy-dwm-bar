@@ -221,11 +221,14 @@ def _read_processes(total_delta, prev_pids, proc=Path('/proc')):
         return [], next_pids
     with entries:
         for entry in entries:
-            if not entry.name.isdigit():
+            name_str = entry.name
+            if not name_str.isdigit():
                 continue
-            pid = int(entry.name)
+            pid = int(name_str)
+            pbase = entry.path
             try:
-                stat_text = (Path(entry.path) / 'stat').read_text()
+                with open(f'{pbase}/stat', 'r', encoding='utf-8', errors='replace') as sf:
+                    stat_text = sf.read()
                 end = stat_text.rfind(')')
                 if end < 0:
                     continue
@@ -233,18 +236,19 @@ def _read_processes(total_delta, prev_pids, proc=Path('/proc')):
                 if len(tail) < 13:
                     continue
                 ticks = int(tail[11]) + int(tail[12])
-                statm_parts = (Path(entry.path) / 'statm').read_text().split()
+                with open(f'{pbase}/statm', 'r', encoding='utf-8', errors='replace') as mf:
+                    statm_parts = mf.read().split()
                 if len(statm_parts) < 2:
                     continue
                 rss_kb = max(0, int(statm_parts[1]) * page_kb)
-                try:
-                    comm = (Path(entry.path) / 'comm').read_text().strip()
-                except OSError:
-                    start = stat_text.find('(')
-                    comm = stat_text[start + 1:end] if start >= 0 else entry.name
+                start = stat_text.find('(')
+                comm = stat_text[start + 1:end].strip() if 0 <= start < end else ''
+                if not comm:
+                    with open(f'{pbase}/comm', 'r', encoding='utf-8', errors='replace') as cf:
+                        comm = cf.read().strip()
             except (OSError, ValueError, IndexError):
                 continue
-            name = re.sub(r'[\x00-\x1f]+', ' ', comm).strip()[:40] or entry.name
+            name = re.sub(r'[\x00-\x1f]+', ' ', comm).strip()[:40] or name_str
             next_pids[pid] = ticks
             cpu_pct = 0.0
             if total_delta > 0 and pid in prev_pids and ticks >= prev_pids[pid]:

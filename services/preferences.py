@@ -2,7 +2,8 @@
 import json
 import os
 from pathlib import Path
-import tempfile
+import secrets
+import stat
 
 DEFAULTS = {
     'fastInterval': 2, 'gpuInterval': 5, 'cpuWarn': 90, 'ramWarn': 90,
@@ -56,30 +57,65 @@ def normalize(raw):
 
 
 def config_path():
-    return Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'omarchy/dwm-bar.json'
+    base = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(base) / 'omarchy/dwm-bar.json'
+
+
+def _read_regular(path, limit=65536):
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError('Unsafe config file')
+        data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError('Oversized config file')
+        return data
+
+
+def _write_atomic_private(dir_fd, filename, raw_bytes):
+    tmp = f'.dwm-bar-{secrets.token_hex(12)}.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(raw_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    finally:
+        try:
+            os.unlink(tmp, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
 
 
 def load(path=None):
     try:
-        return normalize(json.loads((path or config_path()).read_text()[:65536]))
-    except (OSError, ValueError):
+        return normalize(json.loads(_read_regular(path or config_path()).decode('utf-8')))
+    except (OSError, ValueError, UnicodeDecodeError):
         return normalize({})
 
 
 def save(values, path=None):
     path = path or config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    dir_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, prefix='.dwm-bar-', delete=False) as stream:
-            temporary = Path(stream.name)
-            json.dump(normalize(values), stream, indent=2)
-            stream.write('\n')
-            stream.flush()
-            os.fsync(stream.fileno())
+        dir_stat = os.fstat(dir_fd)
+        if dir_stat.st_uid != os.geteuid():
+            raise PermissionError('Config directory is not owned by user')
+        for name in (path.name, path.with_suffix('.json.bak').name):
+            try:
+                if stat.S_ISLNK(os.lstat(name, dir_fd=dir_fd).st_mode):
+                    raise PermissionError('Refusing symlink config target')
+            except FileNotFoundError:
+                pass
         if path.exists():
-            # One bounded rollback copy; no timestamps accumulate per UI edit.
-            path.with_suffix('.json.bak').write_bytes(path.read_bytes()[:65536])
-        temporary.replace(path)
+            # One bounded owner-only rollback copy; no timestamps accumulate per UI edit.
+            existing = _read_regular(path)
+            _write_atomic_private(dir_fd, path.with_suffix('.json.bak').name, existing)
+        payload = (json.dumps(normalize(values), indent=2) + '\n').encode('utf-8')
+        _write_atomic_private(dir_fd, path.name, payload)
     finally:
-        if temporary and temporary.exists(): temporary.unlink()
+        os.close(dir_fd)

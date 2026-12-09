@@ -2,7 +2,10 @@
 from pathlib import Path
 import re
 import shutil
+import nvml
 from telemetry import parse_gpu, parse_gpu_details, query
+
+DEFAULT_SYSROOT = Path('/sys/bus/pci/devices')
 
 VENDORS = {'0x10de':'NVIDIA', '0x1002':'AMD', '0x8086':'Intel'}
 
@@ -44,6 +47,10 @@ def read_gpu(sleep_aware=True,sysroot=Path('/sys/bus/pci/devices')):
     state=power(device)
     if sleep_aware and state in ('sleep','unknown'):return dict(base,available=False,status=state)
     if vendor=='0x10de':
+        if sysroot == DEFAULT_SYSROOT:
+            nvml_fast = nvml.read_gpu(device.name)
+            if nvml_fast and nvml_fast.get('available'):
+                return dict(base | nvml_fast, status='ok')
         # Address the same PCI device whose power state was checked, not index 0.
         raw=query(['nvidia-smi','--query-gpu=utilization.gpu,temperature.gpu','--format=csv,noheader,nounits','-i',device.name])
         sample=parse_gpu(raw)
@@ -148,6 +155,10 @@ def read_gpu_details(sleep_aware=True, sysroot=Path('/sys/bus/pci/devices'), pro
     if sleep_aware and state in ('sleep', 'unknown'):
         return dict(base, available=False, status=state)
     if vendor == '0x10de':
+        if sysroot == DEFAULT_SYSROOT:
+            nvml_details = nvml.read_gpu_details(device.name, proc)
+            if nvml_details and nvml_details.get('available'):
+                return dict(base | nvml_details, status='ok')
         raw = query(['nvidia-smi', '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,power.limit,clocks.current.graphics', '--format=csv,noheader,nounits', '-i', device.name])
         sample = parse_gpu_details(raw)
         if sample.get('available'):

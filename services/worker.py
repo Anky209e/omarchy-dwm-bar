@@ -57,6 +57,9 @@ class Worker:
         self.pixmap_executor=concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.pixmap_jobs={}
         self.pixmap_pending={}
+        self.sampler_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self.gpu_job = None
+        self.details_job = None
         self.game_job = None
         self.game_pending = None
 
@@ -82,21 +85,25 @@ class Worker:
         except (OSError, ValueError, KeyError, IndexError):
             emit('hardware', status='error', at=time.time(), count=self.fast_count)
 
+    @staticmethod
+    def _collect_details(prev_state, sleep_aware):
+        cpu_data, next_state = cpu_details(prev_state)
+        gpu_data = read_gpu_details(sleep_aware)
+        return cpu_data, next_state, gpu_data
+
     def sample_gpu(self):
-        self.gpu_count += 1
-        data = read_gpu(self.settings['sleepAware'])
-        emit('gpu', data=data, status=data['status'], at=time.time(), count=self.gpu_count)
+        if self.gpu_job and not self.gpu_job.done():
+            return
+        sleep_aware = self.settings['sleepAware']
+        self.gpu_job = self.sampler_executor.submit(read_gpu, sleep_aware)
 
     def sample_details(self):
+        if self.details_job and not self.details_job.done():
+            return
         had_baseline = self.details_state is not None
-        try:
-            cpu_data, self.details_state = cpu_details(self.details_state)
-            gpu_data = read_gpu_details(self.settings['sleepAware'])
-            emit('details', status='ok', cpu=cpu_data, gpu=gpu_data, at=time.time())
-            if not had_baseline:
-                self.details_follow_up = time.monotonic() + 0.25
-        except (OSError, ValueError, KeyError, IndexError):
-            emit('details', status='error', at=time.time())
+        prev_state = self.details_state
+        sleep_aware = self.settings['sleepAware']
+        self.details_job = (had_baseline, self.sampler_executor.submit(self._collect_details, prev_state, sleep_aware))
 
     def stop_cava(self):
         if self.cava:
@@ -117,7 +124,7 @@ class Worker:
         if not shutil.which('cava'):
             emit('spectrum', bars=[0] * 16, status='unavailable'); return
         with tempfile.NamedTemporaryFile(mode='w', prefix='dwm-cava-', suffix='.conf', delete=False) as stream:
-            stream.write('[general]\nbars=16\nframerate=20\n[input]\nmethod=pulse\nsource=auto\n[output]\nmethod=raw\nraw_target=/dev/stdout\ndata_format=binary\nbit_format=8bit\nchannels=mono\n')
+            stream.write('[general]\nbars=16\nframerate=15\n[input]\nmethod=pulse\nsource=auto\n[output]\nmethod=raw\nraw_target=/dev/stdout\ndata_format=binary\nbit_format=8bit\nchannels=mono\n')
             self.cava_config = stream.name
         try:
             self.cava = subprocess.Popen(['cava', '-p', self.cava_config], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -181,10 +188,11 @@ class Worker:
             self.has_fast_baseline = False
             self.sample_fast(False)
             self.fast_follow_up = time.monotonic() + 0.25
-            self.sample_gpu()
             if self.details_enabled or message.get('details') is True:
                 self.details_state = None
                 self.sample_details()
+            else:
+                self.sample_gpu()
         elif command == 'settings':
             patch = message.get('patch', {})
             if isinstance(patch, dict):
@@ -219,7 +227,7 @@ class Worker:
             if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1:
                 try:
                     owner = os.stat(f'/proc/{pid}').st_uid
-                    if owner != os.getuid() or pid == os.getpid():
+                    if owner != os.getuid() or pid in (os.getpid(), os.getppid()):
                         emit('signalResult', pid=pid, ok=False)
                         return
                     os.kill(pid, signal.SIGTERM)
@@ -244,7 +252,7 @@ class Worker:
                 if self.fast_follow_up is not None:deadlines.append(max(0,self.fast_follow_up-now))
                 if self.details_follow_up is not None:deadlines.append(max(0,self.details_follow_up-now))
                 delay=min(deadlines,default=30)
-                if self.art or self.tray_jobs or self.game_job: delay = min(delay, 0.1)
+                if self.art or self.tray_jobs or self.game_job or self.gpu_job or self.details_job: delay = min(delay, 0.1)
                 if self.pixmap_jobs:delay=min(delay,.02)
                 readers = [sys.stdin.fileno()]
                 if self.cava: readers.append(self.cava.stdout.fileno())
@@ -304,6 +312,41 @@ class Worker:
                     if self.game_pending is not None:
                         pending, self.game_pending = self.game_pending, None
                         self.request_gamemode(pending)
+                if self.gpu_job and self.gpu_job.done():
+                    try:
+                        data = self.gpu_job.result()
+                    except (OSError, ValueError, KeyError, IndexError):
+                        data = {'available': False, 'status': 'error'}
+                    self.gpu_job = None
+                    self.gpu_count += 1
+                    emit('gpu', data=data, status=data.get('status', 'error'), at=time.time(), count=self.gpu_count)
+                if self.details_job and self.details_job[1].done():
+                    had_baseline, future = self.details_job
+                    self.details_job = None
+                    try:
+                        cpu_data, next_state, gpu_data = future.result()
+                        if self.details_enabled:
+                            self.details_state = next_state
+                            if not had_baseline:
+                                self.details_follow_up = time.monotonic() + 0.25
+                        else:
+                            self.details_state = None
+                        emit('details', status='ok', cpu=cpu_data, gpu=gpu_data, at=time.time())
+                        if self.gpu_enabled and isinstance(gpu_data, dict) and 'status' in gpu_data:
+                            self.gpu_count += 1
+                            summary = {
+                                'vendor': gpu_data.get('vendor', ''),
+                                'device': gpu_data.get('device', ''),
+                                'gpu': gpu_data.get('gpu', -1),
+                                'temperature': gpu_data.get('temperature', -1),
+                                'available': gpu_data.get('available', False),
+                                'status': gpu_data.get('status', 'error'),
+                            }
+                            emit('gpu', data=summary, status=summary['status'], at=time.time(), count=self.gpu_count)
+                            if not self.paused:
+                                self.next_gpu = time.monotonic() + self.settings['gpuInterval']
+                    except (OSError, ValueError, KeyError, IndexError):
+                        emit('details', status='error', at=time.time())
                 now = time.monotonic()
                 if self.fast_follow_up is not None and now >= self.fast_follow_up:
                     self.fast_follow_up = None
@@ -328,6 +371,7 @@ class Worker:
             self.executor.shutdown(wait=False, cancel_futures=True)
             self.art_executor.shutdown(wait=False, cancel_futures=True)
             self.pixmap_executor.shutdown(wait=False,cancel_futures=True)
+            self.sampler_executor.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == '__main__':

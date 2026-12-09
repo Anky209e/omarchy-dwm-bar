@@ -146,28 +146,28 @@ OmarchyBar.Bar {
     if(root.vertical || !screen)return root.barSize
     return Math.max(root.barSize, NativeBarModel.notchFloor(root.displayCutouts,root.position,screen.name,screen.width,screen.height,screen.devicePixelRatio,root.panelModeFor(screen),Style.bar.notchHeight))
   }
+  function pickTarget(id, fallbackFirst) {
+    var items=root.moduleWidgets(id),focused=Hyprland.focusedMonitor,firstVisible=null
+    for(var i=0;i<items.length;i++){
+      if(!items[i].visible)continue
+      if(!firstVisible)firstVisible=items[i]
+      if(!focused || items[i].monitorName===focused.name)return items[i]
+    }
+    if(firstVisible)return firstVisible
+    return fallbackFirst && items.length ? items[0] : null
+  }
   ShellIpc {
     target:"dwm.bar.ui"
-    function pickTarget(id, fallbackFirst) {
-      var items=root.moduleWidgets(id),focused=Hyprland.focusedMonitor,firstVisible=null
-      for(var i=0;i<items.length;i++){
-        if(!items[i].visible)continue
-        if(!firstVisible)firstVisible=items[i]
-        if(!focused || items[i].monitorName===focused.name)return items[i]
-      }
-      if(firstVisible)return firstVisible
-      return fallbackFirst && items.length ? items[0] : null
-    }
     function control(id:string):bool {
       var allowed=["omarchy.network","omarchy.bluetooth","omarchy.audio","omarchy.power","omarchy.agents","omarchy.keyboard-layout"]
       for(var n=0;n<root.configuredExtras.length;n++)allowed.push(root.configuredExtras[n].id)
       if(allowed.indexOf(id)<0)return false
-      var target=pickTarget(id,false)
+      var target=root.pickTarget(id,false)
       if(!target)return false
       target.open();return true
     }
     function overflow():void {
-      var target=pickTarget("dwm.overflow",false)
+      var target=root.pickTarget("dwm.overflow",false)
       if(target)target.open()
     }
     function state():string {
@@ -180,7 +180,7 @@ OmarchyBar.Bar {
       return JSON.stringify(result)
     }
     function settings():void {
-      var target=pickTarget("dwm.settings",true)
+      var target=root.pickTarget("dwm.settings",true)
       if(target)target.open()
     }
     function close():void {
@@ -188,11 +188,11 @@ OmarchyBar.Bar {
       for(var n=0;n<ids.length;n++){var items=root.moduleWidgets(ids[n]);for(var i=0;i<items.length;i++)items[i].close()}
     }
     function music():void {
-      var target=pickTarget("dwm.music",true)
+      var target=root.pickTarget("dwm.music",true)
       if(target)target.open()
     }
     function stats():void {
-      var target=pickTarget("dwm.status",false) || pickTarget("dwm.temperature",true)
+      var target=root.pickTarget("dwm.status",false) || root.pickTarget("dwm.temperature",true)
       if(target) {
         if (target.opened) target.close()
         else target.open()
@@ -255,7 +255,7 @@ OmarchyBar.Bar {
         delete config.bar.transparent
       })
     } else {
-      Util.execDetached("omarchy-bar background " + next)
+      Quickshell.execDetached(["omarchy-bar", "background", next])
     }
   }
 

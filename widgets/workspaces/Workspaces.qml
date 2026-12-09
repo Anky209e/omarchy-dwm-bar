@@ -109,9 +109,9 @@ BarWidget {
 
   function focusWorkspace(id) {
     if (root.globalPlan || root.blockOf(id) !== root.block) {
-      root.dispatch("hl.dsp.focus({ workspace = \"" + id + "\" })")
+      root.dispatch("hl.dsp.focus({ workspace = " + JSON.stringify(String(id)) + " })")
     } else {
-      root.dispatch("o.workspaces.focus(" + root.slotOf(id) + ", \"" + root.monitorName + "\")")
+      root.dispatch("o.workspaces.focus(" + root.slotOf(id) + ", " + JSON.stringify(String(root.monitorName || "")) + ")")
     }
   }
 
@@ -177,7 +177,7 @@ BarWidget {
     if (!root.bar) return
     var command = "omarchy-hyprland-workspace-layout-toggle"
     if (root.monitor && !root.monitor.focused) {
-      command = "hyprctl dispatch " + Util.shellQuote("hl.dsp.focus({ monitor = \"" + root.monitorName + "\" })") + " >/dev/null && " + command
+      command = "hyprctl dispatch " + Util.shellQuote("hl.dsp.focus({ monitor = " + JSON.stringify(String(root.monitorName || "")) + " })") + " >/dev/null && " + command
     }
     root.bar.run(command)
   }
