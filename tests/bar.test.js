@@ -228,6 +228,21 @@ assert(traySource.includes('chevronWidth + root.revealExtent'));
 assert(traySource.includes('chevronHeight + root.revealExtent'));
 assert(!traySource.includes('expandIcon.implicitWidth + root.drawerExtent'));
 assert(!traySource.includes('expandIcon.implicitHeight + root.drawerExtent'));
+for (const dir of [repo, path.join(repo, 'services'), path.join(repo, 'ui'), path.join(repo, 'widgets')]) {
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const ent of fs.readdirSync(cur, {withFileTypes: true})) {
+      if (ent.name === '.git') continue;
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory() && cur !== repo) stack.push(full);
+      else if (ent.isFile() && ent.name.endsWith('.qml')) {
+        const text = fs.readFileSync(full, 'utf8');
+        assert(!/(?<!Commons\.)\bColor\./.test(text), 'Unqualified Color reference in ' + full);
+      }
+    }
+  }
+}
 assert(source.includes('extrasSignature'));
 assert(source.includes('Component { id: clock; Ui.NativeSlot { bar: root;'));
 assert(source.includes('function stats():void'));
