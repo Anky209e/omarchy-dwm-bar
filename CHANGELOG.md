@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.7.0
+
+- Add a unified DWM-styled System Monitor panel (`ui/StatsPanel.qml`) when clicking `CPU`, `RAM`, `GPU`, or `TEMP`, with `[1] CPU` / `[2] Memory` / `[3] GPU` tabs, keyboard shortcuts (`1`/`2`/`3`, `Left`/`Right`, `F`/`Space`, `R`, `Escape`), sparklines, per-core usage, RAM/Swap split bar, root disk & network throughput, expandable child PIDs with two-step `SIGTERM`, freeze snapshot pausing worker details polling, and one-shot GPU sampling while asleep or paused.
+- Support placing the bar on `top`, `bottom`, `left`, or `right` screen edges cleanly (including vertical widget layouts across workspaces, status, temperature, indicators, divider, music, overflow drawer, settings, tray, and native slots) and live-install/reload synchronization without missing widgets or tray gaps.
+- Redesign Settings (`ui/Settings.qml`) and Overflow (`ui/Overflow.qml`) in a balanced DWM layout with Bar edge (`Top`/`Bottom`/`Left`/`Right`) and Bar surface (`Opaque`/`Glassy`/`Clear`) selectors, keyboard tab navigation, transient save toast, dynamic add-on plugin labels, display resolution + compact status cards, and a 2×2 control grid.
+- Upgrade **Game mode** (`services/gamemode.py`) to apply and reversibly restore full system gaming optimizations: switches power profile to `performance`, updates user-writable CPU EPP to `performance`, sets Hyprland `animations.enabled = false`, `decoration.blur.enabled = false`, `decoration.shadow.enabled = false`, `decoration.dim_inactive = false`, and `render.direct_scanout = 1`, enables Stay Awake and Do Not Disturb, pauses hardware polling and `cava`, and adds `omarchy-shell dwm.bar.ui gamemode`.
+- Improve performance and resource usage with in-process NVML (`ctypes` `libnvidia-ml.so.1` with `nvidia-smi` fallback), non-blocking `sampler_executor`, shared GPU detail updates, streamlined inline `/proc` process parsing, `15` fps `cava`, `3s` staleness timer, and `20s` gated recording checks.
+- Harden permissions and safety across `preferences.py`, `gamemode.py`, `worker.py`, `artwork.py`, `DwmBar.qml`, and `Workspaces.qml` (atomic `0600` config/state/backup writes, `O_NOFOLLOW`/FIFO/UID guards, strict Hyprland/EPP allowlists, parent shell `os.getppid()` signal guard, argv execution, and `JSON.stringify` monitor dispatch quoting) with new unit/security suites (`tests/test_security.py`, `tests/test_gamemode.py`, `tests/test_nvml.py`).
+
 ## 2.6.6
 
 - Restore live StatusNotifier bitmap states, including Discord microphone/voice-chat icons, without reopening untrusted file paths.

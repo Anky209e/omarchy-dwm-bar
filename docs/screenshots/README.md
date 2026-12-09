@@ -1,9 +1,11 @@
 # Showcase assets
 
-`showcase.png` is the user-provided desktop screenshot, copied unchanged from screenshot-2026-11-18_18-49-54.png. It is the README hero and the preferred showcase image for the Omarchy plugin listing.
+All screenshots in this directory were captured directly from the live `anky.dwm-bar` bar on a clean desktop workspace:
 
-After this commit is pushed, use the repository asset for publishing:
+- `showcase.png` — Desktop showcase (`2560×1440`) showing the full top DWM bar and the unified System Monitor panel (`StatsPanel`). Use this repository asset URL after pushing when publishing the Omarchy plugin:
 
-https://raw.githubusercontent.com/Anky209e/omarchy-dwm-bar/main/docs/screenshots/showcase.png
+  `https://raw.githubusercontent.com/Anky209e/omarchy-dwm-bar/main/docs/screenshots/showcase.png`
 
-`settings.png` and `overflow.png` are supporting panel screenshots. The screenshot files are presentation assets; their appearance can predate later styling changes.
+- `stats.png` — Unified DWM System Monitor panel (`[1] CPU`, `[2] Memory`, `[3] GPU`, sparklines, core meters, disk/net strip, top grouped processes).
+- `settings.png` — DWM Bar settings panel (Bar edge & surface placement, Game mode tweaks banner, polling/thresholds, Widgets, and Displays).
+- `overflow.png` — Adaptive corner controls drawer (2×2 state/connection grids, add-on controls, and flat tray).

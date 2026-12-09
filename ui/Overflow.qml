@@ -45,6 +45,25 @@ BarWidget {
   }
   onVisibleChanged:if(!visible)close()
   Commons.Translations {id:strings;directory:Qt.resolvedUrl("i18n")}
+  component Heading: Row {
+    property string text: ""
+    width: parent.width
+    spacing: Style.space(6)
+    Rectangle {
+      width: Style.space(3)
+      height: Style.space(11)
+      anchors.verticalCenter: parent.verticalCenter
+      radius: 0
+      color: Commons.Color.accent
+    }
+    PlainLabel {
+      anchors.verticalCenter: parent.verticalCenter
+      text: parent.text
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      color: Commons.Color.accent
+    }
+  }
   WidgetButton {
     id:button
     anchors.fill:parent
@@ -70,68 +89,194 @@ BarWidget {
   KeyboardPanel {
     id:panel
     anchorItem:button;bar:root.bar;owner:root;open:root.opened
-    contentWidth:fittedContentWidth(Style.space(330))
+    contentWidth:fittedContentWidth(Style.space(360))
     contentHeight:fittedContentHeight(panel.loadedContentHeight)
     focusTarget:panel.loadedContent ? panel.loadedContent.focusItem : null
     content: Component {
-    QQC.ScrollView {
-      property alias focusItem:column
-      readonly property real maxScrollHeight:Math.min(Style.space(550), Math.max(Style.space(180), panel.availableCardHeight > 0 ? panel.availableCardHeight - panel.verticalContentInset : Style.space(550)))
-      implicitHeight:Math.min(maxScrollHeight,column.implicitHeight)
-      width:parent.width;height:Math.min(maxScrollHeight,column.implicitHeight)
-      contentWidth:availableWidth;clip:true
     Column {
-      id:column;width:parent.width;spacing:Style.space(8)
+      id:shellCol
+      property alias focusItem:shellCol
+      width:parent.width
+      spacing:Style.space(10)
       Keys.onEscapePressed:root.close()
-      PlainLabel {text:strings.t("overflow");font.bold:true}
-      Grid {
-        width:parent.width;columns:2;spacing:Style.space(6)
-        Repeater {
-          model:root.telemetry && root.telemetry.settings.showIndicators?[{id:"awake",icon:""},{id:"night",icon:"󰔎"},{id:"recording",icon:"󰻂"},{id:"dnd",icon:"󰂛"}]:[]
-          StateButton {
-            required property var modelData
-            width:(parent.width-Style.space(6))/2
-            iconText:modelData.icon
-            text:strings.t("state."+modelData.id)
-            selected:root.telemetry && root.telemetry.state[modelData.id]
-            onClicked:{if(modelData.id==="awake")root.telemetry.toggleIdle();else if(modelData.id==="night")root.telemetry.toggleNight();else if(modelData.id==="dnd")root.telemetry.toggleDnd();else {root.close();root.telemetry.record()}}
-          }
-        }
-      }
-      StateButton {
-        visible:root.telemetry && root.telemetry.settings.showConnections && root.keyboard.available
+      Row {
+        id:headerRow
         width:parent.width
-        iconText:"󰌌"
-        text:strings.t("keyboard").arg(root.keyboard.label)
-        tooltipText:strings.t("keyboardHelp")
-        onClicked:root.launch("omarchy.keyboard-layout",root.monitorName)
+        spacing:Style.space(6)
+        PlainLabel {
+          width:parent.width - closeDrawerBtn.width - Style.space(6)
+          anchors.verticalCenter:parent.verticalCenter
+          text:strings.t("overflow")
+          font.pixelSize:Style.font.title
+          font.bold:true
+          elide:Text.ElideRight
+        }
+        StateButton {
+          id:closeDrawerBtn
+          width:Style.space(30)
+          height:Style.space(28)
+          horizontalPadding:0
+          verticalPadding:0
+          iconText:"󰅖"
+          tooltipText:strings.t("close")
+          onClicked:root.close()
+        }
       }
-      Grid {
-        id:connGrid
-        visible:root.telemetry && root.telemetry.settings.showConnections
-        width:parent.width;columns:2;spacing:Style.space(6)
-        Repeater {
-          model:root.telemetry && root.telemetry.settings.showConnections?[{id:"omarchy.network",label:strings.t("network")},{id:"omarchy.bluetooth",label:"Bluetooth"},{id:"omarchy.audio",label:strings.t("audio")},{id:"omarchy.power",label:strings.t("power")}]:[]
-          StateButton {
-            required property var modelData
-            width:(connGrid.width-Style.space(6))/2
-            text:root.controlLabel(modelData)
-            onClicked:{root.close();root.launch(modelData.id,root.monitorName)}
+      Item {
+        width:parent.width
+        readonly property real maxScrollHeight:Math.min(Style.space(520), Math.max(Style.space(160), panel.availableCardHeight > 0 ? panel.availableCardHeight - panel.verticalContentInset - headerRow.height - Style.space(18) : Style.space(520)))
+        height:Math.min(maxScrollHeight, column.implicitHeight)
+        QQC.ScrollView {
+          anchors.fill:parent
+          contentWidth:availableWidth
+          clip:true
+          Column {
+            id:column
+            width:parent.width
+            spacing:Style.space(10)
+            Column {
+              visible:!!root.telemetry && root.telemetry.settings.showIndicators
+              width:parent.width
+              spacing:Style.space(6)
+              Heading { text:strings.t("indicators") }
+              Rectangle {
+                width:parent.width
+                implicitHeight:stateGrid.implicitHeight + Style.space(10)
+                radius:0
+                border.width:1
+                border.color:Qt.alpha(Commons.Color.popups.text, 0.14)
+                color:Qt.alpha(Commons.Color.popups.text, 0.03)
+                Grid {
+                  id:stateGrid
+                  anchors.left:parent.left
+                  anchors.right:parent.right
+                  anchors.top:parent.top
+                  anchors.margins:Style.space(5)
+                  columns:2
+                  spacing:Style.space(6)
+                  Repeater {
+                    model:root.telemetry && root.telemetry.settings.showIndicators?[{id:"awake",icon:""},{id:"night",icon:"󰔎"},{id:"recording",icon:"󰻂"},{id:"dnd",icon:"󰂛"}]:[]
+                    StateButton {
+                      required property var modelData
+                      width:(stateGrid.width-Style.space(6))/2
+                      iconText:modelData.icon
+                      text:strings.t("state."+modelData.id)
+                      selected:root.telemetry && root.telemetry.state[modelData.id]
+                      onClicked:{if(modelData.id==="awake")root.telemetry.toggleIdle();else if(modelData.id==="night")root.telemetry.toggleNight();else if(modelData.id==="dnd")root.telemetry.toggleDnd();else {root.close();root.telemetry.record()}}
+                    }
+                  }
+                }
+              }
+            }
+            Column {
+              visible:!!root.telemetry && root.telemetry.settings.showConnections
+              width:parent.width
+              spacing:Style.space(6)
+              Heading { text:strings.t("connections") }
+              Rectangle {
+                width:parent.width
+                implicitHeight:connCol.implicitHeight + Style.space(10)
+                radius:0
+                border.width:1
+                border.color:Qt.alpha(Commons.Color.popups.text, 0.14)
+                color:Qt.alpha(Commons.Color.popups.text, 0.03)
+                Column {
+                  id:connCol
+                  anchors.left:parent.left
+                  anchors.right:parent.right
+                  anchors.top:parent.top
+                  anchors.margins:Style.space(5)
+                  spacing:Style.space(6)
+                  StateButton {
+                    visible:root.telemetry && root.telemetry.settings.showConnections && root.keyboard.available
+                    width:parent.width
+                    iconText:"󰌌"
+                    text:strings.t("keyboard").arg(root.keyboard.label)
+                    tooltipText:strings.t("keyboardHelp")
+                    onClicked:root.launch("omarchy.keyboard-layout",root.monitorName)
+                  }
+                  Grid {
+                    id:connGrid
+                    width:parent.width
+                    columns:2
+                    spacing:Style.space(6)
+                    Repeater {
+                      model:root.telemetry && root.telemetry.settings.showConnections?[{id:"omarchy.network",icon:"󰤨",label:strings.t("network")},{id:"omarchy.bluetooth",icon:"󰂯",label:"Bluetooth"},{id:"omarchy.audio",icon:"󰕾",label:strings.t("audio")},{id:"omarchy.power",icon:"󰁹",label:strings.t("power")}]:[]
+                      StateButton {
+                        required property var modelData
+                        width:(connGrid.width-Style.space(6))/2
+                        iconText:modelData.icon
+                        text:root.controlLabel(modelData)
+                        onClicked:{root.close();root.launch(modelData.id,root.monitorName)}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            Column {
+              visible:root.extraControls.length > 0
+              width:parent.width
+              spacing:Style.space(6)
+              Heading { text:strings.t("plugins") }
+              Rectangle {
+                width:parent.width
+                implicitHeight:extrasGrid.implicitHeight + Style.space(10)
+                radius:0
+                border.width:1
+                border.color:Qt.alpha(Commons.Color.popups.text, 0.14)
+                color:Qt.alpha(Commons.Color.popups.text, 0.03)
+                Grid {
+                  id:extrasGrid
+                  anchors.left:parent.left
+                  anchors.right:parent.right
+                  anchors.top:parent.top
+                  anchors.margins:Style.space(5)
+                  columns:root.extraControls.length > 1 ? 2 : 1
+                  spacing:Style.space(6)
+                  Repeater {
+                    model:root.extraControls
+                    StateButton {
+                      required property var modelData
+                      width:extrasGrid.columns > 1 ? (extrasGrid.width - Style.space(6)) / 2 : extrasGrid.width
+                      text:root.controlLabel(modelData)
+                      onClicked:{root.close();root.launch(modelData.id,root.monitorName)}
+                    }
+                  }
+                }
+              }
+            }
+            Column {
+              visible:root.hasTrayItems
+              width:parent.width
+              spacing:Style.space(6)
+              Heading { text:strings.t("trayItems") }
+              Rectangle {
+                width:parent.width
+                implicitHeight:trayBox.implicitHeight + Style.space(10)
+                radius:0
+                border.width:1
+                border.color:Qt.alpha(Commons.Color.popups.text, 0.14)
+                color:Qt.alpha(Commons.Color.popups.text, 0.03)
+                Tray.Tray {
+                  id:trayBox
+                  anchors.left:parent.left
+                  anchors.top:parent.top
+                  anchors.margins:Style.space(5)
+                  bar:root.bar
+                  telemetry:root.telemetry
+                  inDrawer:true
+                  drawerAnchor:button
+                  drawerOwner:root
+                  settings:({})
+                  width:Math.min(implicitWidth, parent.width - Style.space(10))
+                  height:implicitHeight
+                }
+              }
+            }
           }
         }
       }
-      Repeater {
-        model:root.extraControls
-        StateButton {
-          required property var modelData
-          width:parent.width
-          text:root.controlLabel(modelData)
-          onClicked:{root.close();root.launch(modelData.id,root.monitorName)}
-        }
-      }
-      PlainLabel {visible:root.hasTrayItems;text:strings.t("trayItems");font.bold:true}
-      Tray.Tray {bar:root.bar;telemetry:root.telemetry;inDrawer:true;drawerAnchor:button;drawerOwner:root;settings:({});width:Math.min(implicitWidth,column.width);height:implicitHeight}
-    }
     }
     }
   }
