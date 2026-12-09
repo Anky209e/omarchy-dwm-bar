@@ -89,8 +89,10 @@ class SleepTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             device = self.gpu(root, status='suspended')
+            proc = root / 'proc'
+            proc.mkdir()
             with patch.object(sensors, 'query') as query:
-                self.assertEqual(sensors.read_gpu_details(True, root)['status'], 'sleep')
+                self.assertEqual(sensors.read_gpu_details(True, root, proc)['status'], 'sleep')
                 query.assert_not_called()
             (device / 'power/runtime_status').write_text('active')
             pmon_raw = (
@@ -100,7 +102,7 @@ class SleepTests(unittest.TestCase):
                 '    0 -    - -  - - - - - -   - -\n'
             )
             with patch.object(sensors, 'query', side_effect=['NVIDIA Test GPU, 25, 44, 512, 6144, 15.2, 60, 1200', pmon_raw]):
-                details = sensors.read_gpu_details(True, root)
+                details = sensors.read_gpu_details(True, root, proc)
                 self.assertEqual(details['status'], 'ok')
                 self.assertEqual(details['vramUsedMb'], 512)
                 self.assertEqual(details['processes'][0]['name'], 'firefox')
