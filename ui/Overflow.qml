@@ -12,6 +12,7 @@ BarWidget {
   id:root
   moduleName:"dwm.overflow"
   property QtObject telemetry:null
+  property var barRoot:null
   property var pluginEntries:[]
   property bool opened:false
   signal launch(string id,string monitor)
@@ -32,6 +33,16 @@ BarWidget {
   implicitHeight:barSize
   function open(){if(visible)opened=true}
   function close(){opened=false}
+  function controlLabel(entry){
+    if(entry && entry.label)return entry.label
+    var id=entry && entry.id?entry.id:""
+    var hostBar=root.barRoot || root.bar
+    var meta=hostBar && hostBar.barWidgetRegistry && hostBar.barWidgetRegistry.metadataFor?hostBar.barWidgetRegistry.metadataFor(id):null
+    if(meta && meta.displayName)return String(meta.displayName)
+    if(id==="omarchy.agents")return strings.t("agents")
+    if(id==="crmne.hyprmoncfg")return strings.t("displays")
+    return id
+  }
   onVisibleChanged:if(!visible)close()
   Commons.Translations {id:strings;directory:Qt.resolvedUrl("i18n")}
   WidgetButton {
@@ -43,13 +54,14 @@ BarWidget {
     active:root.opened;activeColor:Commons.Color.accent
     tooltipText:strings.t("overflow")
     onPressed:root.opened=!root.opened
-    Row {
+    Grid {
       anchors.centerIn:parent
+      columns:root.vertical?1:3
       spacing:Style.space(3)
       Repeater {
         model:3
         Rectangle {
-          width:Style.space(2);height:width;radius:width/2
+          width:Style.space(2);height:width;radius:0
           color:root.opened?Commons.Color.accent:Commons.Color.bar.text
         }
       }
@@ -94,12 +106,26 @@ BarWidget {
         tooltipText:strings.t("keyboardHelp")
         onClicked:root.launch("omarchy.keyboard-layout",root.monitorName)
       }
+      Grid {
+        id:connGrid
+        visible:root.telemetry && root.telemetry.settings.showConnections
+        width:parent.width;columns:2;spacing:Style.space(6)
+        Repeater {
+          model:root.telemetry && root.telemetry.settings.showConnections?[{id:"omarchy.network",label:strings.t("network")},{id:"omarchy.bluetooth",label:"Bluetooth"},{id:"omarchy.audio",label:strings.t("audio")},{id:"omarchy.power",label:strings.t("power")}]:[]
+          StateButton {
+            required property var modelData
+            width:(connGrid.width-Style.space(6))/2
+            text:root.controlLabel(modelData)
+            onClicked:{root.close();root.launch(modelData.id,root.monitorName)}
+          }
+        }
+      }
       Repeater {
-        model:(root.telemetry && root.telemetry.settings.showConnections?[{id:"omarchy.network",label:strings.t("network")},{id:"omarchy.bluetooth",label:"Bluetooth"},{id:"omarchy.audio",label:strings.t("audio")},{id:"omarchy.power",label:strings.t("power")}]:[]).concat(root.extraControls)
+        model:root.extraControls
         StateButton {
           required property var modelData
           width:parent.width
-          text:modelData.label || (modelData.id==="omarchy.agents"?strings.t("agents"):modelData.id==="crmne.hyprmoncfg"?strings.t("displays"):modelData.id)
+          text:root.controlLabel(modelData)
           onClicked:{root.close();root.launch(modelData.id,root.monitorName)}
         }
       }

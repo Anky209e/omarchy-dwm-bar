@@ -3,13 +3,17 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../ui" as Ui
 
 BarWidget {
   id: root
   moduleName: "dwm.status"
   property QtObject telemetry: null
+  property bool opened: false
+  property string activeSection: "cpu"
   readonly property string monitorName:root.QsWindow.window && root.QsWindow.window.screen?root.QsWindow.window.screen.name:""
   readonly property var prefs:telemetry?telemetry.settings:({showCpu:true,showRam:true,showGpu:true,showVolume:true,cpuWarn:90,ramWarn:90,gpuWarn:95})
+  readonly property bool statsTriggerEnabled: !telemetry || prefs.showCpu || prefs.showRam || prefs.showGpu
   visible:!telemetry || (telemetry.modeFor(monitorName)==="full" && (prefs.showCpu || prefs.showRam || prefs.showGpu || prefs.showVolume))
   readonly property string fastStatus:telemetry?telemetry.hardwareStatus:"loading"
   readonly property string rawFastStatus:telemetry?telemetry.fastState:"loading"
@@ -39,9 +43,26 @@ BarWidget {
   readonly property var themePalette: telemetry ? telemetry.themePalette : ({green:Commons.Color.accent,blue:Commons.Color.accent,magenta:Commons.Color.accent,cyan:Commons.Color.accent,yellow:Commons.Color.accent,red:Commons.Color.urgent,muted:Commons.Color.bar.text})
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   property real volWheelAccumulator: 0
-  function monitor(button, program) {
+  function open(section) {
+    if (section) activeSection = section
+    opened = true
+  }
+  function close() { opened = false }
+  function closeForPopoutSwitch() { close() }
+  function toggleSection(section) {
+    if (opened && activeSection === section) opened = false
+    else {
+      activeSection = section
+      opened = true
+    }
+  }
+  onOpenedChanged: if (telemetry) telemetry.setStatsOpen(monitorName, opened)
+  onVisibleChanged: if (!visible) close()
+  Component.onDestruction: if (telemetry) telemetry.setStatsOpen(monitorName, false)
+  function monitor(button, section, program) {
     if (button === Qt.RightButton) { if (telemetry) telemetry.refreshHardware() }
-    else if(telemetry)telemetry.launchMonitor(program === "nvtop")
+    else if (button === Qt.MiddleButton) { if (telemetry) telemetry.launchMonitor(program === "nvtop") }
+    else toggleSection(section)
   }
 
   FontMetrics {
@@ -100,7 +121,7 @@ BarWidget {
       text: root.valueText("cpu",root.cpu,root.fastStatus,root.rawFastStatus)
       foreground: root.fastStatus==="error" ? themePalette.red : root.fastStatus!=="ok" ? themePalette.muted : root.cpu >= root.prefs.cpuWarn ? themePalette.red : themePalette.green
       tooltipText: root.statusHint(root.fastStatus)
-      onPressed: function(button) { root.monitor(button, "btop") }
+      onPressed: function(button) { root.monitor(button, "cpu", "btop") }
     }
     Block { visible:!root.vertical && root.prefs.showCpu && (root.prefs.showRam || root.prefs.showGpu || root.prefs.showVolume); text:"|";interactive:false;fixedWidth:Style.space(4);horizontalMargin:0;opacity:0.3 }
     Block {
@@ -111,7 +132,7 @@ BarWidget {
       text: root.valueText("ram",root.ram,root.fastStatus,root.rawFastStatus)
       foreground: root.fastStatus==="error" ? themePalette.red : root.fastStatus!=="ok" ? themePalette.muted : root.ram >= root.prefs.ramWarn ? themePalette.red : themePalette.blue
       tooltipText: root.statusHint(root.fastStatus)
-      onPressed: function(button) { root.monitor(button, "btop") }
+      onPressed: function(button) { root.monitor(button, "ram", "btop") }
     }
     Block { visible:!root.vertical && root.prefs.showRam && (root.prefs.showGpu || root.prefs.showVolume); text:"|";interactive:false;fixedWidth:Style.space(4);horizontalMargin:0;opacity:0.3 }
     Block {
@@ -122,7 +143,7 @@ BarWidget {
       text: root.valueText("gpu",root.gpu,root.gpuStatus,root.rawGpuStatus)
       foreground: root.gpuStatus==="error" ? themePalette.red : root.gpuStatus!=="ok" || !root.gpuAvailable ? themePalette.muted : root.gpu >= root.prefs.gpuWarn ? themePalette.red : themePalette.magenta
       tooltipText: root.statusHint(root.gpuStatus)
-      onPressed: function(button) { root.monitor(button, "nvtop") }
+      onPressed: function(button) { root.monitor(button, "gpu", "nvtop") }
     }
     Block { visible:!root.vertical && root.prefs.showGpu && root.prefs.showVolume; text:"|";interactive:false;fixedWidth:Style.space(4);horizontalMargin:0;opacity:0.3 }
     Block {
@@ -146,5 +167,13 @@ BarWidget {
       }
     }
   }
-
+  Ui.StatsPanel {
+    anchorItem: blocks
+    bar: root.bar
+    telemetry: root.telemetry
+    opened: root.opened
+    section: root.activeSection
+    onSectionSelected: function(nextSection) { root.activeSection = nextSection }
+    onCloseRequested: root.close()
+  }
 }

@@ -12,9 +12,10 @@ import tempfile
 import time
 
 from artwork import fetch, secure_existing_cache
+from gamemode import sync as sync_game_mode
 from preferences import load, normalize, save
-from telemetry import hardware
-from sensors import read_gpu
+from telemetry import cpu_details, hardware
+from sensors import read_gpu, read_gpu_details
 from tray_icons import resolve as resolve_tray_icon
 from tray_pixmaps import resolve as resolve_tray_pixmap
 
@@ -38,9 +39,11 @@ class Worker:
         self.settings = load()
         self.paused = True
         self.fast_enabled = self.gpu_enabled = True
-        self.next_fast = self.next_gpu = time.monotonic()
-        self.fast_follow_up = None
+        self.details_enabled = False
+        self.next_fast = self.next_gpu = self.next_details = time.monotonic()
+        self.fast_follow_up = self.details_follow_up = None
         self.has_fast_baseline = False
+        self.details_state = None
         self.fast_count = self.gpu_count = 0
         self.cava = None
         self.cava_config = None
@@ -54,6 +57,16 @@ class Worker:
         self.pixmap_executor=concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.pixmap_jobs={}
         self.pixmap_pending={}
+        self.game_job = None
+        self.game_pending = None
+
+    def request_gamemode(self, enabled):
+        target = bool(enabled)
+        if self.game_job and not self.game_job.done():
+            self.game_pending = target
+        else:
+            self.game_pending = None
+            self.game_job = self.executor.submit(sync_game_mode, target)
 
     def send_settings(self):
         emit('settings', values=self.settings)
@@ -73,6 +86,17 @@ class Worker:
         self.gpu_count += 1
         data = read_gpu(self.settings['sleepAware'])
         emit('gpu', data=data, status=data['status'], at=time.time(), count=self.gpu_count)
+
+    def sample_details(self):
+        had_baseline = self.details_state is not None
+        try:
+            cpu_data, self.details_state = cpu_details(self.details_state)
+            gpu_data = read_gpu_details(self.settings['sleepAware'])
+            emit('details', status='ok', cpu=cpu_data, gpu=gpu_data, at=time.time())
+            if not had_baseline:
+                self.details_follow_up = time.monotonic() + 0.25
+        except (OSError, ValueError, KeyError, IndexError):
+            emit('details', status='error', at=time.time())
 
     def stop_cava(self):
         if self.cava:
@@ -129,6 +153,15 @@ class Worker:
             if fast and not self.fast_enabled:self.next_fast=time.monotonic()
             if gpu and not self.gpu_enabled:self.next_gpu=time.monotonic()
             self.fast_enabled,self.gpu_enabled=fast,gpu
+            if 'details' in message:
+                details = message.get('details') is True
+                if details and not self.details_enabled:
+                    self.details_state = None
+                    self.next_details = time.monotonic()
+                elif not details:
+                    self.details_state = None
+                    self.details_follow_up = None
+                self.details_enabled = details
         elif command == 'artCancel':
             self.pending_art=None
             self.art_cancelled=True
@@ -139,14 +172,19 @@ class Worker:
             if self.paused:
                 self.visualizer(False)
                 self.has_fast_baseline = False
+                self.details_state = None
             if was and not self.paused:
                 self.has_fast_baseline = False
-                self.next_fast = self.next_gpu = time.monotonic()
+                self.details_state = None
+                self.next_fast = self.next_gpu = self.next_details = time.monotonic()
         elif command == 'refresh':
             self.has_fast_baseline = False
             self.sample_fast(False)
             self.fast_follow_up = time.monotonic() + 0.25
             self.sample_gpu()
+            if self.details_enabled or message.get('details') is True:
+                self.details_state = None
+                self.sample_details()
         elif command == 'settings':
             patch = message.get('patch', {})
             if isinstance(patch, dict):
@@ -154,6 +192,7 @@ class Worker:
                 try:
                     save(candidate)
                     was_paused = self.paused
+                    was_game = bool(self.settings.get('gameMode'))
                     self.settings = candidate
                     self.paused = self.settings['gameMode']
                     if self.paused or not self.settings['visualizer']: self.visualizer(False)
@@ -161,17 +200,38 @@ class Worker:
                     if was_paused and not self.paused:
                         self.has_fast_baseline = False
                         self.next_fast = self.next_gpu = time.monotonic()
+                    if bool(self.settings['gameMode']) != was_game or 'gameMode' in patch:
+                        self.request_gamemode(self.settings['gameMode'])
                     self.send_settings()
                 except OSError: emit('settingsError')
         elif command == 'reload':
-            self.settings = load(); self.send_settings()
+            was_game = bool(self.settings.get('gameMode'))
+            self.settings = load()
+            if bool(self.settings['gameMode']) != was_game:
+                self.request_gamemode(self.settings['gameMode'])
+            self.send_settings()
         elif command == 'visualizer':
             self.visualizer(message.get('enabled') is True)
         elif command == 'art':
             self.request_art(message)
+        elif command == 'signal':
+            pid = message.get('pid')
+            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1:
+                try:
+                    owner = os.stat(f'/proc/{pid}').st_uid
+                    if owner != os.getuid() or pid == os.getpid():
+                        emit('signalResult', pid=pid, ok=False)
+                        return
+                    os.kill(pid, signal.SIGTERM)
+                    emit('signalResult', pid=pid, ok=True)
+                    if self.details_enabled:
+                        self.details_follow_up = time.monotonic() + 0.25
+                except (OSError, ValueError):
+                    emit('signalResult', pid=pid, ok=False)
 
     def run(self):
         self.send_settings()
+        self.request_gamemode(self.settings.get('gameMode', False))
         buffer = b''
         try:
             while True:
@@ -180,9 +240,11 @@ class Worker:
                 if not self.paused:
                     if self.fast_enabled:deadlines.append(max(0,self.next_fast-now))
                     if self.gpu_enabled:deadlines.append(max(0,self.next_gpu-now))
+                    if self.details_enabled:deadlines.append(max(0,self.next_details-now))
                 if self.fast_follow_up is not None:deadlines.append(max(0,self.fast_follow_up-now))
+                if self.details_follow_up is not None:deadlines.append(max(0,self.details_follow_up-now))
                 delay=min(deadlines,default=30)
-                if self.art or self.tray_jobs: delay = min(delay, 0.1)
+                if self.art or self.tray_jobs or self.game_job: delay = min(delay, 0.1)
                 if self.pixmap_jobs:delay=min(delay,.02)
                 readers = [sys.stdin.fileno()]
                 if self.cava: readers.append(self.cava.stdout.fileno())
@@ -234,6 +296,14 @@ class Worker:
                     if self.pending_art:
                         message, self.pending_art = self.pending_art, None
                         self.request_art(message)
+                if self.game_job and self.game_job.done():
+                    try: result = self.game_job.result()
+                    except Exception: result = {'active': False, 'tweaks': [], 'powerProfile': '', 'hyprApplied': False, 'eppCount': 0}
+                    emit('gameMode', **result)
+                    self.game_job = None
+                    if self.game_pending is not None:
+                        pending, self.game_pending = self.game_pending, None
+                        self.request_gamemode(pending)
                 now = time.monotonic()
                 if self.fast_follow_up is not None and now >= self.fast_follow_up:
                     self.fast_follow_up = None
@@ -244,6 +314,15 @@ class Worker:
                     self.sample_fast(); self.next_fast = time.monotonic() + self.settings['fastInterval']
                 if not self.paused and self.gpu_enabled and now >= self.next_gpu:
                     self.sample_gpu(); self.next_gpu = time.monotonic() + self.settings['gpuInterval']
+                if self.details_follow_up is not None and now >= self.details_follow_up:
+                    self.details_follow_up = None
+                    if self.details_enabled:
+                        self.sample_details()
+                        if not self.paused:
+                            self.next_details = time.monotonic() + max(1.5, min(4.0, self.settings['fastInterval']))
+                if not self.paused and self.details_enabled and now >= self.next_details:
+                    self.sample_details()
+                    self.next_details = time.monotonic() + max(1.5, min(4.0, self.settings['fastInterval']))
         finally:
             self.stop_cava()
             self.executor.shutdown(wait=False, cancel_futures=True)

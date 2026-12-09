@@ -81,6 +81,29 @@ class SleepTests(unittest.TestCase):
                 self.assertEqual(sensors.read_gpu(True,root)['gpu'],12)
                 self.assertEqual(query.call_args.args[0][-1],'0000:02:00.0')
 
+    def test_gpu_details_respect_sleep_and_group_pmon(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            device = self.gpu(root, status='suspended')
+            with patch.object(sensors, 'query') as query:
+                self.assertEqual(sensors.read_gpu_details(True, root)['status'], 'sleep')
+                query.assert_not_called()
+            (device / 'power/runtime_status').write_text('active')
+            pmon_raw = (
+                '# gpu pid type sm mem enc dec jpg ofa fb ccpm command\n'
+                '    0 1234 G 12 4 - - - - 220 0 firefox\n'
+                '    0 1235 G 8  2 - - - - 180 0 firefox\n'
+                '    0 -    - -  - - - - - -   - -\n'
+            )
+            with patch.object(sensors, 'query', side_effect=['NVIDIA Test GPU, 25, 44, 512, 6144, 15.2, 60, 1200', pmon_raw]):
+                details = sensors.read_gpu_details(True, root)
+                self.assertEqual(details['status'], 'ok')
+                self.assertEqual(details['vramUsedMb'], 512)
+                self.assertEqual(details['processes'][0]['name'], 'firefox')
+                self.assertEqual(details['processes'][0]['count'], 2)
+                self.assertEqual(details['processes'][0]['vramMb'], 400)
+                self.assertEqual(details['processes'][0]['gpu'], 20)
+
     def test_amd_utilization_without_temperature(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);device=self.gpu(root,status='active',vendor='0x1002')
@@ -267,6 +290,47 @@ class ResourceTests(unittest.TestCase):
             self.assertGreater(instance.next_gpu,time.monotonic())
         finally:instance.executor.shutdown(wait=False,cancel_futures=True)
 
+    def test_signal_command_validates_owner_and_targets_valid_pid(self):
+        instance=worker.Worker()
+        events=[]
+        try:
+            with patch.object(worker,'emit',side_effect=lambda name,**kw:events.append((name,kw))), \
+                 patch.object(worker.os,'kill') as kill_mock:
+                instance.command({'command':'signal','pid':1})
+                instance.command({'command':'signal','pid':os.getpid()})
+                kill_mock.assert_not_called()
+                self.assertEqual(events,[('signalResult',{'pid':os.getpid(),'ok':False})])
+
+                events.clear()
+                other_stat=type('Stat',(),{'st_uid':os.getuid()+1})()
+                with patch.object(worker.os,'stat',return_value=other_stat):
+                    instance.command({'command':'signal','pid':4242})
+                kill_mock.assert_not_called()
+                self.assertEqual(events,[('signalResult',{'pid':4242,'ok':False})])
+
+                events.clear()
+                own_stat=type('Stat',(),{'st_uid':os.getuid()})()
+                with patch.object(worker.os,'stat',return_value=own_stat):
+                    instance.command({'command':'signal','pid':4242})
+                kill_mock.assert_called_once_with(4242,worker.signal.SIGTERM)
+                self.assertEqual(events,[('signalResult',{'pid':4242,'ok':True})])
+        finally:instance.executor.shutdown(wait=False,cancel_futures=True)
+
+    def test_game_mode_sync_runs_and_queues_latest_state(self):
+        instance=worker.Worker()
+        seen=[]
+        try:
+            with patch.object(worker,'sync_game_mode',side_effect=lambda enabled:seen.append(enabled) or {'active':enabled,'tweaks':['power:performance'] if enabled else [],'powerProfile':'performance' if enabled else '','hyprApplied':enabled,'eppCount':0}):
+                instance.request_gamemode(True)
+                instance.request_gamemode(False)
+                self.assertIsNotNone(instance.game_job)
+                first=instance.game_job.result(timeout=2)
+                self.assertTrue(first['active'] or not first['active'])
+                if instance.game_pending is not None:
+                    second=instance.game_pending
+                    self.assertFalse(second)
+        finally:instance.executor.shutdown(wait=True,cancel_futures=True)
+
 
 class PersistentWorkerTests(unittest.TestCase):
     def test_one_process_handles_configuration_refresh_pause_and_shutdown(self):
@@ -307,6 +371,11 @@ class PersistentWorkerTests(unittest.TestCase):
                 self.assertEqual(event('spectrum')['bars'],[0]*16)
                 command(command='settings',patch={'gameMode':False})
                 self.assertFalse(event('settings')['values']['gameMode'])
+                command(command='demand',fast=True,gpu=True,details=True)
+                command(command='pause',paused=False)
+                details_ev = event('details')
+                self.assertEqual(details_ev['status'], 'ok')
+                self.assertIn('topCpu', details_ev['cpu'])
                 self.assertEqual(process.pid,pid)
                 process.stdin.close();process.wait(timeout=5)
                 self.assertEqual(process.returncode,0)

@@ -3,11 +3,14 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "../../ui" as Ui
 
 BarWidget {
   id: root
   moduleName: "dwm.temperature"
   property QtObject telemetry: null
+  property bool opened: false
+  property string activeSection: "gpu"
   readonly property string monitorName:root.QsWindow.window && root.QsWindow.window.screen?root.QsWindow.window.screen.name:""
   readonly property string rawSensorStatus:telemetry?(telemetry.gpuState==="ok" && telemetry.gpu.temperature<0?"missing":telemetry.gpuState):"loading"
   readonly property string sensorStatus:telemetry?(telemetry.gpuStatus==="ok" && telemetry.gpu.temperature<0?"missing":telemetry.gpuStatus):"loading"
@@ -24,6 +27,23 @@ BarWidget {
   readonly property var themePalette: telemetry ? telemetry.themePalette : ({green:Commons.Color.accent,blue:Commons.Color.accent,magenta:Commons.Color.accent,cyan:Commons.Color.accent,yellow:Commons.Color.accent,red:Commons.Color.urgent,muted:Commons.Color.bar.text})
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   FontMetrics { id: metrics; font.family: root.bar ? root.bar.fontFamily : Style.font.family; font.pixelSize: Style.font.body }
+  function open() { activeSection = "gpu"; opened = true }
+  function close() { opened = false }
+  function closeForPopoutSwitch() { close() }
+  onOpenedChanged: if (telemetry) telemetry.setStatsOpen(monitorName, opened)
+  onVisibleChanged: if (!visible) close()
+  Component.onDestruction: if (telemetry) telemetry.setStatsOpen(monitorName, false)
+  function toggleStatsPanel() {
+    var items = root.bar && typeof root.bar.moduleWidgets === "function" ? root.bar.moduleWidgets("dwm.status") : []
+    for (var i = 0; i < items.length; i++) {
+      if (items[i] && items[i].monitorName === root.monitorName && items[i].visible && items[i].statsTriggerEnabled && typeof items[i].toggleSection === "function") {
+        root.close()
+        items[i].toggleSection("gpu")
+        return
+      }
+    }
+    root.opened = !root.opened
+  }
   WidgetButton {
     id: button
     bar: root.bar
@@ -35,9 +55,10 @@ BarWidget {
     text: root.statusCode ? (root.statusCode==="—"?strings.t("unavailable"):strings.t("stateValue").arg(root.statusCode)) : strings.t("temperature").arg(Commons.I18n.formatNumber(root.temperature))
     foreground: root.sensorStatus==="error"?themePalette.red:root.sensorStatus!=="ok" || root.temperature<0?themePalette.muted : root.temperature >= (root.telemetry?root.telemetry.settings.tempHot:85) ? themePalette.red : root.temperature >= (root.telemetry?root.telemetry.settings.tempWarm:75) ? themePalette.yellow : themePalette.cyan
     tooltipText: strings.t("state."+root.sensorStatus)
-    onPressed: function(button) {
-      if (button === Qt.RightButton) { if (root.telemetry) root.telemetry.refreshHardware() }
-      else if(root.telemetry)root.telemetry.launchMonitor(true)
+    onPressed: function(mouseButton) {
+      if (mouseButton === Qt.RightButton) { if (root.telemetry) root.telemetry.refreshHardware() }
+      else if (mouseButton === Qt.MiddleButton) { if (root.telemetry) root.telemetry.launchMonitor(true) }
+      else root.toggleStatsPanel()
     }
     Column {
       visible: root.vertical
@@ -65,5 +86,14 @@ BarWidget {
         color: button.foreground
       }
     }
+  }
+  Ui.StatsPanel {
+    anchorItem: button
+    bar: root.bar
+    telemetry: root.telemetry
+    opened: root.opened
+    section: root.activeSection
+    onSectionSelected: function(nextSection) { root.activeSection = nextSection }
+    onCloseRequested: root.close()
   }
 }

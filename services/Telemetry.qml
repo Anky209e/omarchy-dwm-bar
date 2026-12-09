@@ -36,6 +36,9 @@ Item {
   property var capabilities: ({})
   property string gpuVendor: ""
   property string gpuDevice: ""
+  property var gameModeInfo: ({active:false,tweaks:[],powerProfile:"",hyprApplied:false,eppCount:0})
+  property bool gameRestoreAwake: false
+  property bool gameRestoreDnd: false
   function monitorProgram(gpuMonitor) {
     if(gpuMonitor && capabilities.nvtop)return "nvtop"
     if(capabilities.btop)return "btop"
@@ -118,6 +121,21 @@ Item {
   }
   property var musicUsers: ({})
   readonly property bool musicOpen: Object.keys(musicUsers).length>0
+  property var statsUsers: ({})
+  readonly property bool statsOpen: Object.keys(statsUsers).length>0
+  property string statsSection: "cpu"
+  property string detailsStatus: "idle"
+  property var detailsCpu: ({cores:[],coreCount:0,freqAvgMhz:-1,freqMaxMhz:-1,cpuTemp:-1,load:[],netRxBps:-1,netTxBps:-1,diskUsedGb:-1,diskTotalGb:-1,memTotalKb:0,memUsedKb:0,memAvailableKb:0,memAppsKb:0,memCachedKb:0,swapTotalKb:0,swapUsedKb:0,topCpu:[],topRam:[]})
+  property var detailsGpu: ({available:false,status:"loading",vendor:"",device:"",name:"",gpu:-1,temperature:-1,vramUsedMb:-1,vramTotalMb:-1,powerW:-1,powerLimitW:-1,clockMhz:-1,processes:[]})
+  property var cpuHistory: ([])
+  property var ramHistory: ([])
+  property var gpuHistory: ([])
+  function pushHistory(list, value) {
+    if (typeof value !== "number" || !isFinite(value) || value < 0) return list
+    var next = list.slice(-23)
+    next.push(Math.max(0, Math.min(100, Math.round(value))))
+    return next
+  }
   readonly property bool visualizerWanted: musicOpen && !!player && player.isPlaying && settings.visualizer && !hardwarePaused
   property var spectrum: []
   property string spectrumState: "off"
@@ -174,8 +192,13 @@ Item {
     if(open)next[name]=true
     musicUsers=next
   }
+  function setStatsOpen(name,open) {
+    var next={};for(var key in statsUsers)if(key!==name)next[key]=true
+    if(open)next[name]=true
+    statsUsers=next
+  }
   function syncWorker() {
-    send({command:"demand",fast:fastWanted,gpu:gpuWanted})
+    send({command:"demand",fast:fastWanted,gpu:gpuWanted,details:statsOpen})
     send({command:"pause",paused:!settingsReady || hardwarePaused})
     send({command:"visualizer",enabled:visualizerWanted})
   }
@@ -186,7 +209,33 @@ Item {
     artSource="";artState=trackArt ? "loading":"none";artRequest=trackArt
     if(musicOpen && trackArt)send({command:"art",url:trackArt,request:trackArt})
   }
-  function refreshHardware() { send({command:"refresh"}) }
+  function refreshHardware() { send({command:"refresh",details:statsOpen}) }
+  function terminatePid(pid) {
+    var num = Number(pid)
+    if (Number.isInteger(num) && num > 1) send({command:"signal",pid:num})
+  }
+  function setBarPosition(barObj, edge) {
+    if (barObj && typeof barObj.setBarPosition === "function") barObj.setBarPosition(edge)
+    else if (edge === "top" || edge === "bottom" || edge === "left" || edge === "right") Quickshell.execDetached(["omarchy-bar", "position", edge])
+  }
+  function setBarBackground(barObj, look) {
+    if (barObj && typeof barObj.setBarBackground === "function") barObj.setBarBackground(look)
+    else if (look === "opaque" || look === "glassy" || look === "none") Quickshell.execDetached(["omarchy-bar", "background", look])
+  }
+  function syncGameModeDesktop(enabled) {
+    if (!settingsReady) return
+    if (enabled) {
+      gameRestoreAwake = !!(idle && idle.stayAwake)
+      gameRestoreDnd = !!(notifications && notifications.doNotDisturb)
+      if (idle && !idle.stayAwake) idle.setIdleEnabled(false)
+      if (notifications && !notifications.doNotDisturb) notifications.setDoNotDisturb(true)
+    } else {
+      if (!gameRestoreAwake && idle && idle.stayAwake) idle.setIdleEnabled(true)
+      if (!gameRestoreDnd && notifications && notifications.doNotDisturb) notifications.setDoNotDisturb(false)
+      gameRestoreAwake = false
+      gameRestoreDnd = false
+    }
+  }
   function refreshRecording() { if(!recordingRead.running)recordingRead.running=true }
   function toggleIdle() { if(idle)idle.setIdleEnabled(state.awake) }
   function toggleNight() { if(night)night.setNightlight(!state.night) }
@@ -219,17 +268,35 @@ Item {
         capabilities=next
       } else if(data.event==="settings") {
         var wasReady=settingsReady
-        settings=data.values;settingsReady=true;settingsError=false;if(wasReady)savedAt=Date.now();syncWorker();if(musicOpen)requestArt()
+        settings=data.values;settingsReady=true;settingsError=false
+        if(wasReady)savedAt=Date.now()
+        else if(hardwarePaused)syncGameModeDesktop(true)
+        syncWorker();if(musicOpen)requestArt()
+      } else if(data.event==="gameMode") {
+        gameModeInfo=({active:data.active===true,tweaks:Array.isArray(data.tweaks)?data.tweaks:[],powerProfile:String(data.powerProfile||""),hyprApplied:data.hyprApplied===true,eppCount:Number(data.eppCount)||0})
       } else if(data.event==="settingsError")settingsError=true
       else if(data.event==="hardware") {
         fastState=data.status;fastRequests=Number(data.count)||0
-        if(data.status==="ok"){hardware=Model.hardware(hardware,data.data);fastAt=Date.now()}
+        if(data.status==="ok"){
+          hardware=Model.hardware(hardware,data.data);fastAt=Date.now()
+          if(hardware.cpu>=0)cpuHistory=pushHistory(cpuHistory,hardware.cpu)
+          if(hardware.ram>=0)ramHistory=pushHistory(ramHistory,hardware.ram)
+        }
       } else if(data.event==="gpu") {
         gpuState=data.status;gpuRequests=Number(data.count)||0
         gpuVendor=data.data && typeof data.data.vendor==="string"?data.data.vendor.slice(0,32):""
         gpuDevice=data.data && typeof data.data.device==="string"?data.data.device.slice(0,32):""
-        if(data.status==="ok"){gpu=Model.gpu(data.data);gpuAt=Date.now()}
+        if(data.status==="ok"){
+          gpu=Model.gpu(data.data);gpuAt=Date.now()
+          if(gpu.gpu>=0)gpuHistory=pushHistory(gpuHistory,gpu.gpu)
+        }
         else gpu=({available:false,gpu:-1,temperature:-1})
+      } else if(data.event==="details") {
+        detailsStatus=data.status||"error"
+        if(data.status==="ok") {
+          if(data.cpu)detailsCpu=data.cpu
+          if(data.gpu)detailsGpu=data.gpu
+        }
       } else if(data.event==="art" && data.request===artRequest) {
         artSource=typeof data.source==="string" && data.source.indexOf("file://")===0 ? data.source:"";artState=data.status
       } else if(data.event==="spectrum" && Array.isArray(data.bars) && data.bars.length===16) {
@@ -237,8 +304,9 @@ Item {
       }
     } catch(e){}
   }
-  onHardwarePausedChanged: { hardware=Model.resetBaseline(hardware);syncWorker() }
+  onHardwarePausedChanged: { hardware=Model.resetBaseline(hardware);syncGameModeDesktop(hardwarePaused);syncWorker() }
   onVisualizerWantedChanged: send({command:"visualizer",enabled:visualizerWanted})
+  onStatsOpenChanged: { if(!statsOpen)detailsStatus="idle";syncWorker() }
   onMusicOpenChanged: { if(musicOpen)requestArt();else {send({command:"artCancel"});artSource="";artState="none";artRequest=""} }
   onTrackArtChanged: { if(musicOpen)requestArt() }
 
@@ -259,7 +327,7 @@ Item {
   Timer { interval:5000;running:true;repeat:true;triggeredOnStart:true;onTriggered:root.refreshRecording() }
   ShellIpc {
     target:"dwm.bar"
-    function telemetry():string {return JSON.stringify({fastWanted:root.fastWanted,gpuWanted:root.gpuWanted,hardwarePaused:root.hardwarePaused,gameMode:root.hardwarePaused,fastRequests:root.fastRequests,gpuRequests:root.gpuRequests,cpu:root.hardware.cpu,ram:root.hardware.ram,gpu:root.gpu.gpu,temperature:root.gpu.temperature,volume:root.volumePercent,hardwareStatus:root.hardwareStatus,gpuStatus:root.gpuStatus,visualizer:root.spectrumState,artwork:root.artState,musicOpen:root.musicOpen,liveTrayFrames:root.liveTrayFrames,capabilities:root.capabilities,gpuVendor:root.gpuVendor,gpuDevice:root.gpuDevice,backendRunning:worker.running})}
+    function telemetry():string {return JSON.stringify({fastWanted:root.fastWanted,gpuWanted:root.gpuWanted,hardwarePaused:root.hardwarePaused,gameMode:root.hardwarePaused,gameModeInfo:root.gameModeInfo,fastRequests:root.fastRequests,gpuRequests:root.gpuRequests,cpu:root.hardware.cpu,ram:root.hardware.ram,gpu:root.gpu.gpu,temperature:root.gpu.temperature,volume:root.volumePercent,hardwareStatus:root.hardwareStatus,gpuStatus:root.gpuStatus,visualizer:root.spectrumState,artwork:root.artState,musicOpen:root.musicOpen,liveTrayFrames:root.liveTrayFrames,capabilities:root.capabilities,gpuVendor:root.gpuVendor,gpuDevice:root.gpuDevice,backendRunning:worker.running})}
     function refresh():void{root.refreshHardware()}
     function preferences():string{return JSON.stringify(root.settings)}
     function reloadSettings():void{root.send({command:"reload"})}

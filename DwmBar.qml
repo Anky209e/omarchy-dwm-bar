@@ -35,8 +35,8 @@ OmarchyBar.Bar {
   Component { id: divider; Divider.Divider { telemetry: sharedTelemetry } }
   Component { id: tray; Tray.Tray { telemetry: sharedTelemetry } }
 
-  Component { id: overflow; Ui.Overflow { telemetry:sharedTelemetry; pluginEntries:root.configuredExtras; onLaunch:function(id,monitor){var items=root.moduleWidgets(id);for(var i=0;i<items.length;i++)if(items[i].monitorName===monitor){items[i].open();return}} } }
-  Component { id: settings; Ui.Settings { telemetry: sharedTelemetry; pluginEntries:root.configuredExtras } }
+  Component { id: overflow; Ui.Overflow { telemetry:sharedTelemetry; barRoot: root; pluginEntries:root.configuredExtras; onLaunch:function(id,monitor){var items=root.moduleWidgets(id);for(var i=0;i<items.length;i++)if(items[i].monitorName===monitor){items[i].open();return}} } }
+  Component { id: settings; Ui.Settings { telemetry: sharedTelemetry; barRoot: root; pluginEntries:root.configuredExtras } }
   Component { id: clock; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; role:"clock"; sourceComponent: root.nativeComponent("omarchy.clock") } }
   Component { id: network; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.network") } }
   Component { id: bluetooth; Ui.NativeSlot { bar: root; telemetry: sharedTelemetry; sourceComponent: root.nativeComponent("omarchy.bluetooth") } }
@@ -172,8 +172,9 @@ OmarchyBar.Bar {
     }
     function state():string {
       var result=[]
-      for(var n=0;n<3;n++) {
-        var id=n===0?"dwm.settings":n===1?"dwm.music":"dwm.overflow",items=root.moduleWidgets(id)
+      var ids=["dwm.settings","dwm.music","dwm.overflow","dwm.status"]
+      for(var n=0;n<ids.length;n++) {
+        var id=ids[n],items=root.moduleWidgets(id)
         for(var i=0;i<items.length;i++)result.push({id:id,monitor:items[i].monitorName,opened:items[i].opened})
       }
       return JSON.stringify(result)
@@ -183,12 +184,22 @@ OmarchyBar.Bar {
       if(target)target.open()
     }
     function close():void {
-      var ids=["dwm.music","dwm.settings","dwm.overflow"]
+      var ids=["dwm.music","dwm.settings","dwm.overflow","dwm.status","dwm.temperature"]
       for(var n=0;n<ids.length;n++){var items=root.moduleWidgets(ids[n]);for(var i=0;i<items.length;i++)items[i].close()}
     }
     function music():void {
       var target=pickTarget("dwm.music",true)
       if(target)target.open()
+    }
+    function stats():void {
+      var target=pickTarget("dwm.status",false) || pickTarget("dwm.temperature",true)
+      if(target) {
+        if (target.opened) target.close()
+        else target.open()
+      }
+    }
+    function gamemode():void {
+      sharedTelemetry.save({gameMode: !sharedTelemetry.settings.gameMode})
     }
   }
 
@@ -234,6 +245,19 @@ OmarchyBar.Bar {
     barWidgetRegistry = bundledRegistry
   }
   onBarWidgetRegistryChanged: bindRegistry()
+
+  function setBarBackground(look) {
+    var next = (look === "opaque" || look === "glassy" || look === "none") ? look : "opaque"
+    if (root.shell && typeof root.shell.mutateShellConfig === "function") {
+      root.shell.mutateShellConfig(function(config) {
+        if (!config.bar || typeof config.bar !== "object" || Array.isArray(config.bar)) config.bar = {}
+        config.bar.background = next
+        delete config.bar.transparent
+      })
+    } else {
+      Util.execDetached("omarchy-bar background " + next)
+    }
+  }
 
   // The shell injects the previous bar configuration when enabling this
   // plugin. Respect its background preference, but supply our own complete
