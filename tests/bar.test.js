@@ -75,7 +75,7 @@ assert(!service.includes('id: fast'));
 assert(!service.includes('id: gpuRead'));
 assert(service.includes('data.event===\"spectrum\"'));
 assert(service.includes('!settingsReady || hardwarePaused'));
-assert(service.includes('hardwarePaused: settings.gameMode === true'));
+assert(service.includes('hardwarePaused: settings.pauseSensors === true'));
 assert(!service.includes('gameProbe'));
 assert(!service.includes('Quickshell.Hyprland'));
 const slot=fs.readFileSync(path.join(repo,'ui/NativeSlot.qml'),'utf8');
@@ -88,8 +88,8 @@ for(const symbol of ['⏮','⏭','▶','Ⅱ','♫'])assert(!musicPanel.includes(
 assert(musicPanel.includes('component TransportButton: StateButton'));
 const settingsPanel=fs.readFileSync(path.join(repo,'ui/Settings.qml'),'utf8');
 assert(!settingsPanel.includes('gameClasses'));
-assert(settingsPanel.includes('key:"gameMode"'));
-console.log('Manual game-mode and consistent icon regressions passed.');
+assert(settingsPanel.includes('key:"pauseSensors"'));
+console.log('Pause-sensors and consistent icon regressions passed.');
 
 const layouts=require('../services/LayoutModel.js');
 const registered={'omarchy.agents':{component:{}},'crmne.hyprmoncfg':{component:{}},'omarchy.clock':{component:{}},'dwm.settings':{component:{}},'whitewebdev.flat-tray':{component:{}},'anky.dwm-status':{component:{}}};
@@ -250,9 +250,9 @@ const statsPanelSource = fs.readFileSync(path.join(repo, 'ui/StatsPanel.qml'), '
 assert(statsPanelSource.includes('KeyboardPanel') && statsPanelSource.includes('panel.whereCpu') && statsPanelSource.includes('panel.whereGpu'));
 assert(statsPanelSource.includes('toggleFreeze') && statsPanelSource.includes('terminatePid') && statsPanelSource.includes('armedKillTarget') && statsPanelSource.includes('netRxBps') && statsPanelSource.includes('diskUsedGb') && statsPanelSource.includes('Qt.Key_F'));
 assert(settingsPanel.includes('setBarPosition') && settingsPanel.includes('setBarBackground') && settingsPanel.includes('barPlacement') && settingsPanel.includes('barLook') && settingsPanel.includes('metadataFor') && settingsPanel.includes('compactFor') && settingsPanel.includes('saveNotice') && settingsPanel.includes('key:"visualizer"'));
-assert(settingsPanel.includes('root.barRoot || root.bar') && settingsPanel.includes('gameModeBanner'));
-assert(source.includes('barRoot: root') && source.includes('function setBarBackground(look)') && source.includes('function gamemode():void'));
-assert(service.includes('syncGameModeDesktop') && service.includes('data.event==="gameMode"'));
+assert(settingsPanel.includes('root.barRoot || root.bar') && !settingsPanel.includes('gameModeBanner'));
+assert(source.includes('barRoot: root') && source.includes('function setBarBackground(look)') && source.includes('function pauseSensors():void'));
+assert(!service.includes('syncGameModeDesktop') && !service.includes('data.event==="gameMode"'));
 assert(service.includes('statsFrozen') && service.includes('detailsWanted') && service.includes('interval:3000') && service.includes('interval:20000'));
 const workerSource=fs.readFileSync(path.join(repo,'services/worker.py'),'utf8');
 assert(workerSource.includes('sampler_executor') && workerSource.includes('framerate=15'));

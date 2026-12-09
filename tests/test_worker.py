@@ -24,14 +24,17 @@ import sensors
 
 class PreferencesTests(unittest.TestCase):
     def test_bounds_and_types(self):
-        values = preferences.normalize({'fastInterval': 0, 'gpuInterval': 500, 'remoteArtwork': '<img src=x>', 'cpuWarn': True, 'gameMode': '<img src=x>', 'gamingEfficiency':True, 'gameClasses':['A'], 'monitors': {'eDP-1': 'minimal', '__proto__': 'hidden', 'bad': 'evil'}})
+        values = preferences.normalize({'fastInterval': 0, 'gpuInterval': 500, 'remoteArtwork': '<img src=x>', 'cpuWarn': True, 'pauseSensors': '<img src=x>', 'gamingEfficiency':True, 'gameClasses':['A'], 'monitors': {'eDP-1': 'minimal', '__proto__': 'hidden', 'bad': 'evil'}})
         self.assertEqual(values['fastInterval'], 2)
         self.assertEqual(values['gpuInterval'], 5)
         self.assertFalse(values['remoteArtwork'])
         self.assertEqual(values['cpuWarn'], 90)
-        self.assertFalse(values['gameMode'])
+        self.assertFalse(values['pauseSensors'])
+        self.assertNotIn('gameMode', values)
         self.assertNotIn('gamingEfficiency', values)
         self.assertNotIn('gameClasses', values)
+        self.assertTrue(preferences.normalize({'gameMode': True})['pauseSensors'])
+        self.assertFalse(preferences.normalize({'pauseSensors': False, 'gameMode': True})['pauseSensors'])
         self.assertEqual(values['monitors'], {'eDP-1': 'minimal'})
         self.assertGreaterEqual(preferences.normalize({'tempWarm': 100, 'tempHot': 50})['tempHot'], 100)
 
@@ -326,21 +329,6 @@ class ResourceTests(unittest.TestCase):
                 self.assertEqual(events,[('signalResult',{'pid':4242,'ok':True})])
         finally:instance.executor.shutdown(wait=False,cancel_futures=True)
 
-    def test_game_mode_sync_runs_and_queues_latest_state(self):
-        instance=worker.Worker()
-        seen=[]
-        try:
-            with patch.object(worker,'sync_game_mode',side_effect=lambda enabled:seen.append(enabled) or {'active':enabled,'tweaks':['power:performance'] if enabled else [],'powerProfile':'performance' if enabled else '','hyprApplied':enabled,'eppCount':0}):
-                instance.request_gamemode(True)
-                instance.request_gamemode(False)
-                self.assertIsNotNone(instance.game_job)
-                first=instance.game_job.result(timeout=2)
-                self.assertTrue(first['active'] or not first['active'])
-                if instance.game_pending is not None:
-                    second=instance.game_pending
-                    self.assertFalse(second)
-        finally:instance.executor.shutdown(wait=True,cancel_futures=True)
-
     def test_async_details_collector_feeds_both_cpu_and_gpu(self):
         instance=worker.Worker()
         try:
@@ -386,10 +374,10 @@ class PersistentWorkerTests(unittest.TestCase):
                 pid=process.pid
                 command(command='settings',patch={'gpuInterval':9,'remoteArtwork':False})
                 self.assertEqual(event('settings')['values']['gpuInterval'],9)
-                command(command='settings',patch={'gameMode':True})
+                command(command='settings',patch={'pauseSensors':True})
                 event('spectrum')
-                self.assertTrue(event('settings')['values']['gameMode'])
-                self.assertTrue(json.loads((Path(directory)/'omarchy/dwm-bar.json').read_text())['gameMode'])
+                self.assertTrue(event('settings')['values']['pauseSensors'])
+                self.assertTrue(json.loads((Path(directory)/'omarchy/dwm-bar.json').read_text())['pauseSensors'])
                 command(command='refresh')
                 self.assertEqual(event('hardware')['status'],'ok')
                 event('gpu')
@@ -397,8 +385,8 @@ class PersistentWorkerTests(unittest.TestCase):
                 self.assertEqual(event('spectrum')['status'],'off')
                 command(command='visualizer',enabled=False)
                 self.assertEqual(event('spectrum')['bars'],[0]*16)
-                command(command='settings',patch={'gameMode':False})
-                self.assertFalse(event('settings')['values']['gameMode'])
+                command(command='settings',patch={'pauseSensors':False})
+                self.assertFalse(event('settings')['values']['pauseSensors'])
                 command(command='demand',fast=True,gpu=True,details=True)
                 command(command='pause',paused=False)
                 details_ev = event('details')

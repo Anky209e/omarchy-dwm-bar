@@ -198,8 +198,8 @@ OmarchyBar.Bar {
         else target.open()
       }
     }
-    function gamemode():void {
-      sharedTelemetry.save({gameMode: !sharedTelemetry.settings.gameMode})
+    function pauseSensors():void {
+      sharedTelemetry.save({pauseSensors: !sharedTelemetry.settings.pauseSensors})
     }
   }
 

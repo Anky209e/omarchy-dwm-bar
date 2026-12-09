@@ -24,7 +24,7 @@ Item {
     onLoadFailed:root.globalWorkspacePlan=false
   }
   property var shell: null
-  property var settings: ({fastInterval:2,gpuInterval:5,cpuWarn:90,ramWarn:90,gpuWarn:95,tempWarm:75,tempHot:85,musicWidth:240,overflowAlways:false,gameMode:false,sleepAware:true,visualizer:true,remoteArtwork:false,showCpu:true,showRam:true,showGpu:true,showVolume:true,showTemperature:true,showIndicators:true,showTray:true,showConnections:true,showMusic:true,showPlugins:true,monitorDefault:"full",monitors:{},hiddenPlugins:[],trayPinned:[],trayHidden:[]})
+  property var settings: ({fastInterval:2,gpuInterval:5,cpuWarn:90,ramWarn:90,gpuWarn:95,tempWarm:75,tempHot:85,musicWidth:240,overflowAlways:false,pauseSensors:false,sleepAware:true,visualizer:true,remoteArtwork:false,showCpu:true,showRam:true,showGpu:true,showVolume:true,showTemperature:true,showIndicators:true,showTray:true,showConnections:true,showMusic:true,showPlugins:true,monitorDefault:"full",monitors:{},hiddenPlugins:[],trayPinned:[],trayHidden:[]})
   property var hardware: ({total:0,idle:0,cpu:-1,ram:-1})
   property var gpu: ({available:false,gpu:-1,temperature:-1})
   property string fastState: "loading"
@@ -36,9 +36,6 @@ Item {
   property var capabilities: ({})
   property string gpuVendor: ""
   property string gpuDevice: ""
-  property var gameModeInfo: ({active:false,tweaks:[],powerProfile:"",hyprApplied:false,eppCount:0})
-  property bool gameRestoreAwake: false
-  property bool gameRestoreDnd: false
   function monitorProgram(gpuMonitor) {
     if(gpuMonitor && capabilities.nvtop)return "nvtop"
     if(capabilities.btop)return "btop"
@@ -64,7 +61,7 @@ Item {
   readonly property bool gpuWanted: fullOutputVisible && (settings.showGpu || settings.showTemperature)
   onFastWantedChanged: { if(fastWanted){now=Date.now();fastAt=now} syncWorker() }
   onGpuWantedChanged: { if(gpuWanted){now=Date.now();gpuAt=now} syncWorker() }
-  readonly property bool hardwarePaused: settings.gameMode === true
+  readonly property bool hardwarePaused: settings.pauseSensors === true
   readonly property string hardwareStatus: hardwarePaused ? "paused" : fastState === "ok" && now-fastAt > Math.max(10000,settings.fastInterval*3000) ? "stale" : fastState
   readonly property string gpuStatus: hardwarePaused ? "paused" : gpuState === "ok" && now-gpuAt > Math.max(15000,settings.gpuInterval*3000) ? "stale" : gpuState
   readonly property var idle: shell ? shell.firstPartyServiceFor("omarchy.idle") : null
@@ -227,20 +224,6 @@ Item {
     if (barObj && typeof barObj.setBarBackground === "function") barObj.setBarBackground(look)
     else if (look === "opaque" || look === "glassy" || look === "none") Quickshell.execDetached(["omarchy-bar", "background", look])
   }
-  function syncGameModeDesktop(enabled) {
-    if (!settingsReady) return
-    if (enabled) {
-      gameRestoreAwake = !!(idle && idle.stayAwake)
-      gameRestoreDnd = !!(notifications && notifications.doNotDisturb)
-      if (idle && !idle.stayAwake) idle.setIdleEnabled(false)
-      if (notifications && !notifications.doNotDisturb) notifications.setDoNotDisturb(true)
-    } else {
-      if (!gameRestoreAwake && idle && idle.stayAwake) idle.setIdleEnabled(true)
-      if (!gameRestoreDnd && notifications && notifications.doNotDisturb) notifications.setDoNotDisturb(false)
-      gameRestoreAwake = false
-      gameRestoreDnd = false
-    }
-  }
   function refreshRecording() { if(!recordingRead.running)recordingRead.running=true }
   function toggleIdle() { if(idle)idle.setIdleEnabled(state.awake) }
   function toggleNight() { if(night)night.setNightlight(!state.night) }
@@ -275,10 +258,7 @@ Item {
         var wasReady=settingsReady
         settings=data.values;settingsReady=true;settingsError=false
         if(wasReady)savedAt=Date.now()
-        else if(hardwarePaused)syncGameModeDesktop(true)
         syncWorker();if(musicOpen)requestArt()
-      } else if(data.event==="gameMode") {
-        gameModeInfo=({active:data.active===true,tweaks:Array.isArray(data.tweaks)?data.tweaks:[],powerProfile:String(data.powerProfile||""),hyprApplied:data.hyprApplied===true,eppCount:Number(data.eppCount)||0})
       } else if(data.event==="settingsError")settingsError=true
       else if(data.event==="hardware") {
         fastState=data.status;fastRequests=Number(data.count)||0
@@ -309,7 +289,7 @@ Item {
       }
     } catch(e){}
   }
-  onHardwarePausedChanged: { hardware=Model.resetBaseline(hardware);syncGameModeDesktop(hardwarePaused);syncWorker() }
+  onHardwarePausedChanged: { hardware=Model.resetBaseline(hardware);syncWorker() }
   onVisualizerWantedChanged: send({command:"visualizer",enabled:visualizerWanted})
   onStatsOpenChanged: { if(!statsOpen){statsFrozen=false;detailsStatus="idle"} syncWorker() }
   onDetailsWantedChanged: syncWorker()
@@ -333,7 +313,7 @@ Item {
   Timer { interval:20000;running:root.settings.showIndicators && !root.hardwarePaused;repeat:true;triggeredOnStart:true;onTriggered:root.refreshRecording() }
   ShellIpc {
     target:"dwm.bar"
-    function telemetry():string {return JSON.stringify({fastWanted:root.fastWanted,gpuWanted:root.gpuWanted,hardwarePaused:root.hardwarePaused,gameMode:root.hardwarePaused,gameModeInfo:root.gameModeInfo,fastRequests:root.fastRequests,gpuRequests:root.gpuRequests,cpu:root.hardware.cpu,ram:root.hardware.ram,gpu:root.gpu.gpu,temperature:root.gpu.temperature,volume:root.volumePercent,hardwareStatus:root.hardwareStatus,gpuStatus:root.gpuStatus,visualizer:root.spectrumState,artwork:root.artState,musicOpen:root.musicOpen,liveTrayFrames:root.liveTrayFrames,capabilities:root.capabilities,gpuVendor:root.gpuVendor,gpuDevice:root.gpuDevice,backendRunning:worker.running})}
+    function telemetry():string {return JSON.stringify({fastWanted:root.fastWanted,gpuWanted:root.gpuWanted,hardwarePaused:root.hardwarePaused,fastRequests:root.fastRequests,gpuRequests:root.gpuRequests,cpu:root.hardware.cpu,ram:root.hardware.ram,gpu:root.gpu.gpu,temperature:root.gpu.temperature,volume:root.volumePercent,hardwareStatus:root.hardwareStatus,gpuStatus:root.gpuStatus,visualizer:root.spectrumState,artwork:root.artState,musicOpen:root.musicOpen,liveTrayFrames:root.liveTrayFrames,capabilities:root.capabilities,gpuVendor:root.gpuVendor,gpuDevice:root.gpuDevice,backendRunning:worker.running})}
     function refresh():void{root.refreshHardware()}
     function preferences():string{return JSON.stringify(root.settings)}
     function reloadSettings():void{root.send({command:"reload"})}

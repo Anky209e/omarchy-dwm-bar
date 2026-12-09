@@ -5,7 +5,7 @@
   "version": "2.7.0",
   "author": "Ankit Kumar",
   "license": "MIT",
-  "description": "Complete theme-aware dwm-style bar with unified system monitor, real game mode, flexible edge placement and flat tray in one plugin",
+  "description": "Complete theme-aware dwm-style bar with unified system monitor, sensor pause toggle, flexible edge placement and flat tray in one plugin",
   "kinds": [
     "bar"
   ],

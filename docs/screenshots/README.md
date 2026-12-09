@@ -7,5 +7,5 @@ All screenshots in this directory were captured directly from the live `anky.dwm
   `https://raw.githubusercontent.com/Anky209e/omarchy-dwm-bar/main/docs/screenshots/showcase.png`
 
 - `stats.png` — Unified DWM System Monitor panel (`[1] CPU`, `[2] Memory`, `[3] GPU`, sparklines, core meters, disk/net strip, top grouped processes).
-- `settings.png` — DWM Bar settings panel (Bar edge & surface placement, Game mode tweaks banner, polling/thresholds, Widgets, and Displays).
+- `settings.png` — DWM Bar settings panel (Bar edge & surface placement, General toggles, diagnostics, polling/thresholds, Widgets, and Displays).
 - `overflow.png` — Adaptive corner controls drawer (2×2 state/connection grids, add-on controls, and flat tray).

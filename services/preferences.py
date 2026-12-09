@@ -8,7 +8,7 @@ import stat
 DEFAULTS = {
     'fastInterval': 2, 'gpuInterval': 5, 'cpuWarn': 90, 'ramWarn': 90,
     'gpuWarn': 95, 'tempWarm': 75, 'tempHot': 85, 'musicWidth': 240,
-    'overflowAlways': False, 'gameMode': False, 'sleepAware': True, 'visualizer': True,
+    'overflowAlways': False, 'pauseSensors': False, 'sleepAware': True, 'visualizer': True,
     'remoteArtwork': False, 'showCpu': True, 'showRam': True, 'showGpu': True,
     'showVolume': True, 'showTemperature': True, 'showIndicators': True,
     'showTray': True, 'showConnections': True, 'showMusic': True, 'showPlugins': True,
@@ -49,6 +49,8 @@ def normalize(raw):
             result[key] = {name: mode for name, mode in list(value.items())[:32]
                            if isinstance(name, str) and 0 < len(name) <= 128
                            and name not in ('__proto__', 'constructor', 'prototype') and mode in MODES}
+    if 'pauseSensors' not in raw and isinstance(raw.get('gameMode'), bool):
+        result['pauseSensors'] = raw['gameMode']
     hidden_set = set(result['trayHidden'])
     if hidden_set:
         result['trayPinned'] = [item for item in result['trayPinned'] if item not in hidden_set]

@@ -242,7 +242,7 @@ BarWidget {
                 columns: 2
                 spacing: Style.space(8)
                 Repeater {
-                  model: [{key:"overflowAlways",label:strings.t("overflowAlways")},{key:"gameMode",label:strings.t("gaming")},{key:"sleepAware",label:strings.t("sleep")},{key:"visualizer",label:strings.t("visualizer")}]
+                  model: [{key:"overflowAlways",label:strings.t("overflowAlways")},{key:"pauseSensors",label:strings.t("pauseSensors")},{key:"sleepAware",label:strings.t("sleep")},{key:"visualizer",label:strings.t("visualizer")}]
                   Toggle {
                     id: preferenceToggle
                     required property var modelData
@@ -258,34 +258,6 @@ BarWidget {
                       text: strings.t("help." + preferenceToggle.modelData.key)
                       width: Math.min(Style.space(300), implicitWidth)
                     }
-                  }
-                }
-              }
-              Rectangle {
-                visible: root.telemetry && root.telemetry.hardwarePaused
-                width: parent.width
-                implicitHeight: gmLabel.implicitHeight + Style.space(12)
-                radius: 0
-                border.width: 1
-                border.color: Commons.Color.accent
-                color: Qt.alpha(Commons.Color.accent, 0.12)
-                PlainLabel {
-                  id: gmLabel
-                  anchors.fill: parent
-                  anchors.margins: Style.space(6)
-                  wrapMode: Text.WordWrap
-                  font.pixelSize: Style.font.caption
-                  color: Commons.Color.popups.text
-                  text: {
-                    if (!root.telemetry) return ""
-                    var gm = root.telemetry.gameModeInfo || ({})
-                    var parts = [strings.t("gm.sensors")]
-                    if (gm.powerProfile === "performance") parts.push(strings.t("gm.power"))
-                    if (gm.hyprApplied) parts.push(strings.t("gm.compositor"))
-                    if (gm.eppCount > 0) parts.push(strings.t("gm.epp"))
-                    if (root.telemetry.state && root.telemetry.state.awake) parts.push(strings.t("gm.awake"))
-                    if (root.telemetry.state && root.telemetry.state.dnd) parts.push(strings.t("gm.dnd"))
-                    return strings.t("gameModeBanner").arg(parts.join(" \u00b7 "))
                   }
                 }
               }

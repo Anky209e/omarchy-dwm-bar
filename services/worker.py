@@ -13,7 +13,6 @@ import tempfile
 import time
 
 from artwork import fetch, secure_existing_cache
-from gamemode import sync as sync_game_mode
 from preferences import load, normalize, save
 from telemetry import cpu_details, hardware, read_pid_identity
 from sensors import read_gpu, read_gpu_details
@@ -61,16 +60,6 @@ class Worker:
         self.sampler_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.gpu_job = None
         self.details_job = None
-        self.game_job = None
-        self.game_pending = None
-
-    def request_gamemode(self, enabled):
-        target = bool(enabled)
-        if self.game_job and not self.game_job.done():
-            self.game_pending = target
-        else:
-            self.game_pending = None
-            self.game_job = self.executor.submit(sync_game_mode, target)
 
     def send_settings(self):
         emit('settings', values=self.settings)
@@ -176,7 +165,7 @@ class Worker:
             if self.art and self.art.cancel():self.art=None
         elif command == 'pause':
             was = self.paused
-            self.paused = self.settings['gameMode'] or message.get('paused') is True
+            self.paused = self.settings['pauseSensors'] or message.get('paused') is True
             if self.paused:
                 self.visualizer(False)
                 self.has_fast_baseline = False
@@ -201,23 +190,17 @@ class Worker:
                 try:
                     save(candidate)
                     was_paused = self.paused
-                    was_game = bool(self.settings.get('gameMode'))
                     self.settings = candidate
-                    self.paused = self.settings['gameMode']
+                    self.paused = self.settings['pauseSensors']
                     if self.paused or not self.settings['visualizer']: self.visualizer(False)
                     if self.paused: self.has_fast_baseline = False
                     if was_paused and not self.paused:
                         self.has_fast_baseline = False
                         self.next_fast = self.next_gpu = time.monotonic()
-                    if bool(self.settings['gameMode']) != was_game or 'gameMode' in patch:
-                        self.request_gamemode(self.settings['gameMode'])
                     self.send_settings()
                 except OSError: emit('settingsError')
         elif command == 'reload':
-            was_game = bool(self.settings.get('gameMode'))
             self.settings = load()
-            if bool(self.settings['gameMode']) != was_game:
-                self.request_gamemode(self.settings['gameMode'])
             self.send_settings()
         elif command == 'visualizer':
             self.visualizer(message.get('enabled') is True)
@@ -272,7 +255,6 @@ class Worker:
 
     def run(self):
         self.send_settings()
-        self.request_gamemode(self.settings.get('gameMode', False))
         buffer = b''
         try:
             while True:
@@ -285,7 +267,7 @@ class Worker:
                 if self.fast_follow_up is not None:deadlines.append(max(0,self.fast_follow_up-now))
                 if self.details_follow_up is not None:deadlines.append(max(0,self.details_follow_up-now))
                 delay=min(deadlines,default=30)
-                if self.art or self.tray_jobs or self.game_job or self.gpu_job or self.details_job: delay = min(delay, 0.1)
+                if self.art or self.tray_jobs or self.gpu_job or self.details_job: delay = min(delay, 0.1)
                 if self.pixmap_jobs:delay=min(delay,.02)
                 readers = [sys.stdin.fileno()]
                 if self.cava: readers.append(self.cava.stdout.fileno())
@@ -337,14 +319,6 @@ class Worker:
                     if self.pending_art:
                         message, self.pending_art = self.pending_art, None
                         self.request_art(message)
-                if self.game_job and self.game_job.done():
-                    try: result = self.game_job.result()
-                    except Exception: result = {'active': False, 'tweaks': [], 'powerProfile': '', 'hyprApplied': False, 'eppCount': 0}
-                    emit('gameMode', **result)
-                    self.game_job = None
-                    if self.game_pending is not None:
-                        pending, self.game_pending = self.game_pending, None
-                        self.request_gamemode(pending)
                 if self.gpu_job and self.gpu_job.done():
                     try:
                         data = self.gpu_job.result()

@@ -1,7 +1,7 @@
 {
   "settings": "Bar settings",
   "saveError": "Could not save settings. Check configuration permissions.",
-  "gaming": "Game mode",
+  "pauseSensors": "Pause sensors",
   "sleep": "GPU sleep",
   "cpuInterval": "CPU/RAM \u00b7 s",
   "gpuInterval": "GPU \u00b7 s",
@@ -27,7 +27,7 @@
   "polling": "Polling & size",
   "close": "Close",
   "visibleHelp": "Choose what appears in Full mode.",
-  "help.gameMode": "Boost game performance: switch power profile to performance, disable compositor animations/blur/shadows, stay awake, silence notifications and pause bar sensors.",
+  "help.pauseSensors": "Pause automatic CPU, RAM, GPU, temperature polling and the visualizer until resumed. Music controls and volume remain active.",
   "help.sleepAware": "Skip GPU queries while the device is asleep so monitoring does not wake it.",
   "help.showCpu": "Show CPU utilization in the status line.",
   "help.showRam": "Show memory utilization in the status line.",
@@ -46,7 +46,7 @@
   "saved": "Settings saved automatically",
   "reset": "Reset appearance",
   "resetConfirm": "Confirm reset appearance",
-  "resetHelp": "Restore widget visibility, sizing, polling and warning defaults. Display profiles, Game mode and remote cover permission are preserved.",
+  "resetHelp": "Restore widget visibility, sizing, polling and warning defaults. Display profiles, Pause sensors and remote cover permission are preserved.",
   "overflow": "More controls",
   "overflowAlways": "Force drawer",
   "help.overflowAlways": "Keep corner controls in the drawer on every output. Otherwise the bar chooses per display width and tray size.",
@@ -80,12 +80,5 @@
   "autoCompact": "Auto compact",
   "compact": "Compact",
   "expanded": "Full",
-  "hardware": "Hardware",
-  "gameModeBanner": "Game mode active \u2014 %1",
-  "gm.power": "Performance power",
-  "gm.compositor": "Compositor FX off",
-  "gm.epp": "CPU EPP max",
-  "gm.awake": "Stay awake",
-  "gm.dnd": "Do not disturb",
-  "gm.sensors": "Sensors paused"
+  "hardware": "Hardware"
 }

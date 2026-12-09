@@ -16,7 +16,6 @@ SERVICES = REPO / 'services'
 sys.path.insert(0, str(SERVICES))
 
 import artwork
-import gamemode
 import preferences
 import tray_icons
 import tray_pixmaps
@@ -108,57 +107,14 @@ class SecurityAndPermissionTests(unittest.TestCase):
         self.assertEqual(cleaned['trayPinned'], [])
         self.assertEqual(cleaned['trayHidden'], ['discord'])
 
-    def test_gamemode_rejects_tampered_state_injection_and_symlinks(self):
-        with tempfile.TemporaryDirectory(prefix='dwm-sec-gm-') as directory:
-            root = Path(directory)
-            victim = root / 'victim'
-            victim.write_text('KEEP\n', encoding='utf-8')
-            fake_epp = root / 'energy_performance_preference'
-            fake_epp.write_text('performance\n', encoding='utf-8')
-            state_file = root / 'state/dwm-bar-gamemode.json'
-            state_file.parent.mkdir(mode=0o700)
-
-            malicious = {
-                'active': True,
-                'powerApplied': False,
-                'hyprApplied': True,
-                'hypr': {
-                    'animations:enabled': 1,
-                    'exec bash -c pwn': 1,
-                    'decoration:blur:enabled': '0; exec pwn',
-                },
-                'epp': {
-                    str(victim): 'balance_performance',
-                    str(fake_epp): 'invalid\nvalue',
-                },
-            }
-            state_file.write_text(json.dumps(malicious), encoding='utf-8')
-            batches = []
-
-            def fake_run(argv, env=None):
-                batches.append(list(argv))
-                return type('R', (), {'returncode': 0, 'stdout': 'ok\n', 'stderr': ''})()
-
-            with patch.object(gamemode.shutil, 'which', return_value='/usr/bin/hyprctl'):
-                res = gamemode.disable(state_file=state_file, run=fake_run, env={'HYPRLAND_INSTANCE_SIGNATURE': 'sig'})
-            self.assertFalse(res['active'])
-            self.assertEqual(victim.read_text(encoding='utf-8'), 'KEEP\n')
-            self.assertEqual(fake_epp.read_text(encoding='utf-8'), 'performance\n')
-            self.assertEqual(batches, [['hyprctl', 'eval', 'hl.config({ animations = { enabled = true } })']])
-
-            # Symlinked parent directory must refuse write.
-            sym_parent = root / 'symparent'
-            sym_parent.symlink_to(root)
-            self.assertFalse(gamemode._write_state(sym_parent / 'gm.json', {'active': True}))
-
-            # Permissive umask must still enforce 0600 on state file.
-            out_state = root / 'perm/gm.json'
-            prev = os.umask(0o000)
-            try:
-                self.assertTrue(gamemode._write_state(out_state, {'active': True}))
-            finally:
-                os.umask(prev)
-            self.assertEqual(stat.S_IMODE(out_state.lstat().st_mode), 0o600)
+    def test_no_system_mutation_helpers_remain(self):
+        self.assertFalse((SERVICES / 'gamemode.py').exists())
+        for path in [REPO / 'DwmBar.qml', *(SERVICES.rglob('*')), *(REPO / 'ui').rglob('*')]:
+            if not path.is_file() or path.suffix not in ('.py', '.qml', '.js'):
+                continue
+            text = path.read_text(encoding='utf-8')
+            for forbidden in ('powerprofilesctl', 'energy_performance_preference', 'dwm-bar-gamemode', 'hyprctl eval'):
+                self.assertNotIn(forbidden, text, f'Unexpected system mutation reference {forbidden!r} in {path}')
 
     def test_worker_signal_protects_self_parent_invalid_and_foreign_pids(self):
         instance = worker.Worker()
