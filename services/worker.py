@@ -1,5 +1,6 @@
 """One persistent local reader. Commands and events are bounded JSON lines."""
 import concurrent.futures
+import errno
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ import time
 from artwork import fetch, secure_existing_cache
 from gamemode import sync as sync_game_mode
 from preferences import load, normalize, save
-from telemetry import cpu_details, hardware
+from telemetry import cpu_details, hardware, read_pid_identity
 from sensors import read_gpu, read_gpu_details
 from tray_icons import resolve as resolve_tray_icon
 from tray_pixmaps import resolve as resolve_tray_pixmap
@@ -224,18 +225,50 @@ class Worker:
             self.request_art(message)
         elif command == 'signal':
             pid = message.get('pid')
-            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1:
+            start_time = message.get('startTime')
+            proc_name = message.get('name')
+            if (
+                isinstance(pid, int) and not isinstance(pid, bool) and pid > 1
+                and isinstance(start_time, str) and 0 < len(start_time) <= 32 and start_time.isdigit()
+                and isinstance(proc_name, str) and 0 < len(proc_name) <= 64
+            ):
+                self._signal_process(pid, start_time, proc_name)
+
+    def _signal_process(self, pid, start_time, proc_name, proc=Path('/proc')):
+        if pid in (os.getpid(), os.getppid()):
+            emit('signalResult', pid=pid, ok=False)
+            return
+        pidfd = None
+        try:
+            if hasattr(os, 'pidfd_open') and proc == Path('/proc'):
                 try:
-                    owner = os.stat(f'/proc/{pid}').st_uid
-                    if owner != os.getuid() or pid in (os.getpid(), os.getppid()):
-                        emit('signalResult', pid=pid, ok=False)
-                        return
-                    os.kill(pid, signal.SIGTERM)
-                    emit('signalResult', pid=pid, ok=True)
-                    if self.details_enabled:
-                        self.details_follow_up = time.monotonic() + 0.25
-                except (OSError, ValueError):
-                    emit('signalResult', pid=pid, ok=False)
+                    pidfd = os.pidfd_open(pid, 0)
+                except OSError as exc:
+                    if exc.errno not in (errno.ENOSYS, errno.EOPNOTSUPP):
+                        raise
+            ident = read_pid_identity(pid, proc)
+            if ident is None:
+                emit('signalResult', pid=pid, ok=False)
+                return
+            owner, actual_start, actual_comm = ident
+            if owner != os.getuid() or actual_start != start_time or actual_comm != proc_name[:len(actual_comm)]:
+                emit('signalResult', pid=pid, ok=False)
+                return
+            if pidfd is not None and hasattr(signal, 'pidfd_send_signal'):
+                signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
+            emit('signalResult', pid=pid, ok=True)
+            if self.details_enabled:
+                self.details_follow_up = time.monotonic() + 0.25
+        except (OSError, ValueError):
+            emit('signalResult', pid=pid, ok=False)
+        finally:
+            if pidfd is not None:
+                try:
+                    os.close(pidfd)
+                except OSError:
+                    pass
 
     def run(self):
         self.send_settings()

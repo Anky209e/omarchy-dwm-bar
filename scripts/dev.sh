@@ -48,13 +48,16 @@ cmd_link() {
     else
       echo "Dev symlink already active: $TARGET -> $REPO"
     fi
-  elif [[ -e $TARGET ]]; then
+  elif [[ -e $TARGET || -L $TARGET ]]; then
     if [[ $force != "true" ]]; then
       echo "Existing directory at $TARGET is not a symlink." >&2
       echo "Run './scripts/dev.sh link --force' to move it to $TARGET.bak and link this checkout." >&2
       exit 1
     fi
-    rm -rf "${TARGET}.bak"
+    if [[ -e "${TARGET}.bak" || -L "${TARGET}.bak" ]]; then
+      echo "Backup already exists at ${TARGET}.bak; remove or move it before running --force." >&2
+      exit 1
+    fi
     mv "$TARGET" "${TARGET}.bak"
     ln -s "$REPO" "$TARGET"
     echo "Backed up existing install to ${TARGET}.bak and linked $TARGET -> $REPO"

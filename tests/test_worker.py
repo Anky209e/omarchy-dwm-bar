@@ -1,4 +1,5 @@
 import io
+import errno
 import hashlib
 import json
 import os
@@ -295,23 +296,32 @@ class ResourceTests(unittest.TestCase):
         events=[]
         try:
             with patch.object(worker,'emit',side_effect=lambda name,**kw:events.append((name,kw))), \
-                 patch.object(worker.os,'kill') as kill_mock:
-                instance.command({'command':'signal','pid':1})
-                instance.command({'command':'signal','pid':os.getpid()})
+                 patch.object(worker.os,'kill') as kill_mock, \
+                 patch.object(worker.os,'pidfd_open',side_effect=OSError(errno.ENOSYS,'no pidfd'),create=True):
+                instance.command({'command':'signal','pid':1,'startTime':'100','name':'init'})
+                instance.command({'command':'signal','pid':4242})  # missing startTime/name ignored
+                instance.command({'command':'signal','pid':os.getpid(),'startTime':'100','name':'python'})
                 kill_mock.assert_not_called()
                 self.assertEqual(events,[('signalResult',{'pid':os.getpid(),'ok':False})])
 
                 events.clear()
-                other_stat=type('Stat',(),{'st_uid':os.getuid()+1})()
-                with patch.object(worker.os,'stat',return_value=other_stat):
-                    instance.command({'command':'signal','pid':4242})
+                with patch.object(worker,'read_pid_identity',return_value=(os.getuid()+1,'100','worker')):
+                    instance.command({'command':'signal','pid':4242,'startTime':'100','name':'worker'})
                 kill_mock.assert_not_called()
                 self.assertEqual(events,[('signalResult',{'pid':4242,'ok':False})])
 
                 events.clear()
-                own_stat=type('Stat',(),{'st_uid':os.getuid()})()
-                with patch.object(worker.os,'stat',return_value=own_stat):
-                    instance.command({'command':'signal','pid':4242})
+                # Reused PID (mismatched startTime or comm) must be rejected without signalling.
+                with patch.object(worker,'read_pid_identity',return_value=(os.getuid(),'999','worker')):
+                    instance.command({'command':'signal','pid':4242,'startTime':'100','name':'worker'})
+                with patch.object(worker,'read_pid_identity',return_value=(os.getuid(),'100','other')):
+                    instance.command({'command':'signal','pid':4242,'startTime':'100','name':'worker'})
+                kill_mock.assert_not_called()
+                self.assertEqual(events,[('signalResult',{'pid':4242,'ok':False}),('signalResult',{'pid':4242,'ok':False})])
+
+                events.clear()
+                with patch.object(worker,'read_pid_identity',return_value=(os.getuid(),'100','worker')):
+                    instance.command({'command':'signal','pid':4242,'startTime':'100','name':'worker'})
                 kill_mock.assert_called_once_with(4242,worker.signal.SIGTERM)
                 self.assertEqual(events,[('signalResult',{'pid':4242,'ok':True})])
         finally:instance.executor.shutdown(wait=False,cancel_futures=True)

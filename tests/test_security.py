@@ -1,5 +1,6 @@
 """Adversarial security, input-bounds, symlink, and file-permission tests."""
 import importlib.util
+import errno
 import json
 import os
 from pathlib import Path
@@ -164,14 +165,15 @@ class SecurityAndPermissionTests(unittest.TestCase):
         events = []
         try:
             with patch.object(worker, 'emit', side_effect=lambda name, **kw: events.append((name, kw))), \
-                 patch.object(worker.os, 'kill') as kill_mock:
+                 patch.object(worker.os, 'kill') as kill_mock, \
+                 patch.object(worker.os, 'pidfd_open', side_effect=OSError(errno.ENOSYS, 'no pidfd'), create=True):
                 for bad in (-1, 0, 1, True, '1234', None):
-                    instance.command({'command': 'signal', 'pid': bad})
-                instance.command({'command': 'signal', 'pid': os.getpid()})
-                instance.command({'command': 'signal', 'pid': os.getppid()})
-                other_uid = type('Stat', (), {'st_uid': os.getuid() + 1})()
-                with patch.object(worker.os, 'stat', return_value=other_uid):
-                    instance.command({'command': 'signal', 'pid': 99999})
+                    instance.command({'command': 'signal', 'pid': bad, 'startTime': '100', 'name': 'p'})
+                instance.command({'command': 'signal', 'pid': 99999, 'startTime': 'bad', 'name': 'p'})
+                instance.command({'command': 'signal', 'pid': os.getpid(), 'startTime': '100', 'name': 'python'})
+                instance.command({'command': 'signal', 'pid': os.getppid(), 'startTime': '100', 'name': 'sh'})
+                with patch.object(worker, 'read_pid_identity', return_value=(os.getuid() + 1, '100', 'p')):
+                    instance.command({'command': 'signal', 'pid': 99999, 'startTime': '100', 'name': 'p'})
                 kill_mock.assert_not_called()
             self.assertEqual(
                 events,
@@ -183,6 +185,11 @@ class SecurityAndPermissionTests(unittest.TestCase):
             )
         finally:
             instance.executor.shutdown(wait=False, cancel_futures=True)
+
+    def test_dev_sh_force_link_preserves_existing_backup(self):
+        dev_sh = (REPO / 'scripts/dev.sh').read_text(encoding='utf-8')
+        self.assertNotIn('rm -rf "${TARGET}.bak"', dev_sh)
+        self.assertIn('Backup already exists', dev_sh)
 
     def test_tray_dbus_and_icon_injection_rejected(self):
         with self.assertRaises(ValueError):

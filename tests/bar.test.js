@@ -248,7 +248,7 @@ assert(source.includes('Component { id: clock; Ui.NativeSlot { bar: root;'));
 assert(source.includes('function stats():void'));
 const statsPanelSource = fs.readFileSync(path.join(repo, 'ui/StatsPanel.qml'), 'utf8');
 assert(statsPanelSource.includes('KeyboardPanel') && statsPanelSource.includes('panel.whereCpu') && statsPanelSource.includes('panel.whereGpu'));
-assert(statsPanelSource.includes('toggleFreeze') && statsPanelSource.includes('terminatePid') && statsPanelSource.includes('netRxBps') && statsPanelSource.includes('diskUsedGb') && statsPanelSource.includes('Qt.Key_F'));
+assert(statsPanelSource.includes('toggleFreeze') && statsPanelSource.includes('terminatePid') && statsPanelSource.includes('armedKillTarget') && statsPanelSource.includes('netRxBps') && statsPanelSource.includes('diskUsedGb') && statsPanelSource.includes('Qt.Key_F'));
 assert(settingsPanel.includes('setBarPosition') && settingsPanel.includes('setBarBackground') && settingsPanel.includes('barPlacement') && settingsPanel.includes('barLook') && settingsPanel.includes('metadataFor') && settingsPanel.includes('compactFor') && settingsPanel.includes('saveNotice') && settingsPanel.includes('key:"visualizer"'));
 assert(settingsPanel.includes('root.barRoot || root.bar') && settingsPanel.includes('gameModeBanner'));
 assert(source.includes('barRoot: root') && source.includes('function setBarBackground(look)') && source.includes('function gamemode():void'));

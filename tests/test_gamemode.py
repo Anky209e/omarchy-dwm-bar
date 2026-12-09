@@ -126,8 +126,63 @@ class GameModeTests(unittest.TestCase):
             link.symlink_to(target)
             with patch.object(gamemode.shutil, 'which', return_value=None):
                 res = gamemode.enable(state_file=link, env={}, cpufreq_glob=str(root / 'none/*'))
-                self.assertTrue(res['active'] is True)
+                self.assertFalse(res['active'])
             self.assertEqual(target.read_text(encoding='utf-8'), '{"active": false}\n')
+
+    def test_recovery_state_saved_before_mutation_and_retained_on_restore_failure(self):
+        with tempfile.TemporaryDirectory(prefix='dwm-gm-retry-') as directory:
+            root = Path(directory)
+            state_file = root / 'state/dwm-bar-gamemode.json'
+            state_seen_at_set = {'value': False}
+            profile = {'value': 'balanced'}
+            hypr_vals = {'animations:enabled': True}
+            allow_hypr_restore = {'value': False}
+
+            def fake_run(argv, env=None):
+                if argv[:2] == ['powerprofilesctl', 'get']:
+                    return types.SimpleNamespace(returncode=0, stdout=profile['value'] + '\n', stderr='')
+                if argv[:2] == ['powerprofilesctl', 'set']:
+                    # Baseline snapshot must already exist on disk before first setting mutation.
+                    if argv[2] == 'performance':
+                        state_seen_at_set['value'] = state_file.exists()
+                    profile['value'] = argv[2]
+                    return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+                if argv[:3] == ['hyprctl', '-j', 'getoption']:
+                    key = argv[3]
+                    if key == 'animations:enabled':
+                        return types.SimpleNamespace(returncode=0, stdout='{"bool": true}', stderr='')
+                    return types.SimpleNamespace(returncode=1, stdout='', stderr='')
+                if argv[:2] == ['hyprctl', 'eval']:
+                    if 'enabled = true' in argv[2] and not allow_hypr_restore['value']:
+                        return types.SimpleNamespace(returncode=1, stdout='error', stderr='')
+                    hypr_vals['animations:enabled'] = 'enabled = true' in argv[2]
+                    return types.SimpleNamespace(returncode=0, stdout='ok\n', stderr='')
+                if argv[:2] == ['hyprctl', '--batch']:
+                    if '1' in argv[2] and not allow_hypr_restore['value']:
+                        return types.SimpleNamespace(returncode=1, stdout='error', stderr='')
+                    return types.SimpleNamespace(returncode=0, stdout='ok\n', stderr='')
+                return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+
+            env = {'HYPRLAND_INSTANCE_SIGNATURE': 'sig'}
+            with patch.object(gamemode.shutil, 'which', side_effect=lambda n: f'/usr/bin/{n}'):
+                gamemode.enable(state_file=state_file, run=fake_run, env=env, cpufreq_glob=str(root / 'none/*'))
+                self.assertTrue(state_seen_at_set['value'])
+                self.assertEqual(profile['value'], 'performance')
+                self.assertFalse(hypr_vals['animations:enabled'])
+
+                # Hyprland restore fails on first disable: power succeeds and clears, Hyprland remains on disk.
+                partial = gamemode.disable(state_file=state_file, run=fake_run, env=env)
+                self.assertEqual(profile['value'], 'balanced')
+                self.assertTrue(partial['restorePending'])
+                self.assertTrue(partial['hyprApplied'])
+                self.assertTrue(state_file.exists())
+
+                # Retry succeeds and removes state file.
+                allow_hypr_restore['value'] = True
+                done = gamemode.disable(state_file=state_file, run=fake_run, env=env)
+                self.assertFalse(done.get('restorePending', False))
+                self.assertTrue(hypr_vals['animations:enabled'])
+                self.assertFalse(state_file.exists())
 
 
 if __name__ == '__main__':

@@ -202,8 +202,24 @@ def _set_power_profile(profile, run, env):
     return True
 
 
-def _apply_cpu_epp(target='performance', restore_map=None, cpufreq_glob='/sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference'):
-    saved = {}
+def _scan_cpu_epp(target='performance', cpufreq_glob='/sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference'):
+    scanned = {}
+    for path_str in sorted(glob.glob(cpufreq_glob)):
+        path = Path(path_str)
+        try:
+            if not path.is_file() or path.is_symlink() or not os.access(path, os.W_OK):
+                continue
+            current = path.read_text(encoding='utf-8').strip()
+            if current and current != target and EPP_RE.fullmatch(current):
+                scanned[path_str] = current
+        except OSError:
+            pass
+    return scanned
+
+
+def _apply_cpu_epp(target='performance', restore_map=None, paths=None):
+    failed = {}
+    written = {}
     changed = 0
     if restore_map is not None:
         for path_str, prev in restore_map.items():
@@ -216,26 +232,35 @@ def _apply_cpu_epp(target='performance', restore_map=None, cpufreq_glob='/sys/de
                 fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
                 with os.fdopen(fd, 'w', encoding='utf-8') as stream:
                     if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                        failed[path_str] = prev
                         continue
+                    try:
+                        stream.truncate(0)
+                    except OSError:
+                        pass
                     stream.write(prev.strip() + '\n')
                     changed += 1
             except OSError:
-                pass
-        return saved, changed
+                failed[path_str] = prev
+        return failed, changed
 
-    for path_str in sorted(glob.glob(cpufreq_glob)):
+    for path_str, prev in (paths or {}).items():
         path = Path(path_str)
         try:
-            if not path.is_file() or path.is_symlink() or not os.access(path, os.W_OK):
-                continue
-            current = path.read_text(encoding='utf-8').strip()
-            if current and current != target:
-                saved[path_str] = current
-                path.write_text(target + '\n', encoding='utf-8')
+            fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    continue
+                try:
+                    stream.truncate(0)
+                except OSError:
+                    pass
+                stream.write(target + '\n')
+                written[path_str] = prev
                 changed += 1
         except OSError:
             pass
-    return saved, changed
+    return written, changed
 
 
 def status_summary(state):
@@ -268,34 +293,43 @@ def enable(state_file=None, run=None, env=None, cpufreq_glob='/sys/devices/syste
             _set_hypr_options(HYPR_GAME_OVERRIDES, runner, env)
         return status_summary(existing)
 
-    snapshot = {
-        'active': True,
-        'previousPowerProfile': None,
-        'powerApplied': False,
-        'hypr': {},
-        'hyprApplied': False,
-        'epp': {},
-    }
-
-    prev_profile = _get_power_profile(runner, env)
-    if prev_profile is not None:
-        snapshot['previousPowerProfile'] = prev_profile
-        if prev_profile == 'performance' or _set_power_profile('performance', runner, env):
-            snapshot['powerApplied'] = True
-
-    if _can_hypr(env):
-        hypr_prev = {}
+    # Preserve any un-restored baseline entries from a prior partial disable.
+    prior = existing if isinstance(existing, dict) else {}
+    prev_profile = prior.get('previousPowerProfile') or _get_power_profile(runner, env)
+    hypr_prev = dict(prior.get('hypr') or {})
+    if not hypr_prev and _can_hypr(env):
         for key, _ in HYPR_GAME_OVERRIDES:
             cur = _get_hypr_option(key, runner, env)
             if cur is not None:
                 hypr_prev[key] = cur
-        if hypr_prev and _set_hypr_options(HYPR_GAME_OVERRIDES, runner, env):
-            snapshot['hypr'] = hypr_prev
-            snapshot['hyprApplied'] = True
+    epp_prev = dict(prior.get('epp') or {})
+    for k, v in _scan_cpu_epp('performance', cpufreq_glob).items():
+        epp_prev.setdefault(k, v)
 
-    saved_epp, _ = _apply_cpu_epp('performance', None, cpufreq_glob)
-    if saved_epp:
-        snapshot['epp'] = saved_epp
+    # Persist the baseline recovery snapshot before changing any system settings.
+    snapshot = {
+        'active': True,
+        'previousPowerProfile': prev_profile,
+        'powerApplied': bool(prior.get('powerApplied')),
+        'hypr': hypr_prev,
+        'hyprApplied': bool(prior.get('hyprApplied')),
+        'epp': epp_prev,
+    }
+    if not _write_state(path, snapshot):
+        return {'active': False, 'tweaks': [], 'powerProfile': '', 'hyprApplied': False, 'eppCount': 0}
+
+    if prev_profile is not None and (prev_profile == 'performance' or _set_power_profile('performance', runner, env)):
+        snapshot['powerApplied'] = True
+
+    if hypr_prev and _can_hypr(env) and _set_hypr_options(HYPR_GAME_OVERRIDES, runner, env):
+        snapshot['hyprApplied'] = True
+    elif not snapshot['hyprApplied']:
+        snapshot['hypr'] = {}
+
+    written_epp, _ = _apply_cpu_epp('performance', None, epp_prev)
+    kept_epp = dict(prior.get('epp') or {})
+    kept_epp.update(written_epp)
+    snapshot['epp'] = kept_epp
 
     _write_state(path, snapshot)
     return status_summary(snapshot)
@@ -308,22 +342,52 @@ def disable(state_file=None, run=None, env=None):
         return {'active': False, 'tweaks': [], 'powerProfile': '', 'hyprApplied': False, 'eppCount': 0}
 
     runner = run or _default_run
+    remaining = {
+        'active': False,
+        'restorePending': False,
+        'previousPowerProfile': None,
+        'powerApplied': False,
+        'hypr': {},
+        'hyprApplied': False,
+        'epp': {},
+    }
+
     hypr_prev = existing.get('hypr')
-    if existing.get('hyprApplied') and isinstance(hypr_prev, dict) and hypr_prev and _can_hypr(env):
+    if existing.get('hyprApplied') and isinstance(hypr_prev, dict) and hypr_prev:
         pairs = [
             (k, int(v))
             for k, v in hypr_prev.items()
             if k in ALLOWED_HYPR_KEYS and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= int(v) <= 2
         ]
-        _set_hypr_options(pairs, runner, env)
+        if pairs and (not _can_hypr(env) or not _set_hypr_options(pairs, runner, env)):
+            remaining['hypr'] = dict(pairs)
+            remaining['hyprApplied'] = True
+            remaining['restorePending'] = True
 
     prev_profile = existing.get('previousPowerProfile')
     if existing.get('powerApplied') and isinstance(prev_profile, str) and prev_profile and prev_profile != 'performance':
-        _set_power_profile(prev_profile, runner, env)
+        if not _set_power_profile(prev_profile, runner, env):
+            remaining['previousPowerProfile'] = prev_profile
+            remaining['powerApplied'] = True
+            remaining['restorePending'] = True
 
     saved_epp = existing.get('epp')
     if isinstance(saved_epp, dict) and saved_epp:
-        _apply_cpu_epp(restore_map=saved_epp)
+        failed_epp, _ = _apply_cpu_epp(restore_map=saved_epp)
+        if failed_epp:
+            remaining['epp'] = failed_epp
+            remaining['restorePending'] = True
+
+    if remaining['restorePending']:
+        _write_state(path, remaining)
+        return {
+            'active': False,
+            'restorePending': True,
+            'tweaks': [],
+            'powerProfile': '',
+            'hyprApplied': remaining['hyprApplied'],
+            'eppCount': len(remaining['epp']),
+        }
 
     _remove_state(path)
     return {'active': False, 'tweaks': [], 'powerProfile': '', 'hyprApplied': False, 'eppCount': 0}

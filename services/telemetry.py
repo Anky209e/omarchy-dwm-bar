@@ -208,6 +208,29 @@ def _read_mem_details(proc=Path('/proc')):
     }
 
 
+def read_pid_identity(pid, proc=Path('/proc')):
+    """Return (start_time_ticks, comm) for pid from a single nonblocking /proc/<pid>/stat read."""
+    try:
+        fd = os.open(f'{proc}/{pid}/stat', os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, 'r', encoding='utf-8', errors='replace') as stream:
+            uid = os.fstat(stream.fileno()).st_uid
+            stat_text = stream.read(4096)
+    except OSError:
+        return None
+    end = stat_text.rfind(')')
+    start = stat_text.find('(')
+    if end < 0 or start < 0 or end <= start:
+        return None
+    tail = stat_text[end + 2:].split()
+    if len(tail) < 20 or not tail[19].isdigit():
+        return None
+    comm = re.sub(r'[\x00-\x1f]+', ' ', stat_text[start + 1:end]).strip()[:40] or str(pid)
+    return uid, tail[19], comm
+
+
 def _read_processes(total_delta, prev_pids, proc=Path('/proc')):
     try:
         page_kb = max(1, os.sysconf('SC_PAGE_SIZE') // 1024)
@@ -236,6 +259,7 @@ def _read_processes(total_delta, prev_pids, proc=Path('/proc')):
                 if len(tail) < 13:
                     continue
                 ticks = int(tail[11]) + int(tail[12])
+                start_time = tail[19] if len(tail) >= 20 and tail[19].isdigit() else ''
                 with open(f'{pbase}/statm', 'r', encoding='utf-8', errors='replace') as mf:
                     statm_parts = mf.read().split()
                 if len(statm_parts) < 2:
@@ -253,7 +277,7 @@ def _read_processes(total_delta, prev_pids, proc=Path('/proc')):
             cpu_pct = 0.0
             if total_delta > 0 and pid in prev_pids and ticks >= prev_pids[pid]:
                 cpu_pct = min(100.0, 100.0 * (ticks - prev_pids[pid]) / total_delta)
-            child = {'pid': pid, 'cpu': round(cpu_pct, 1), 'rssKb': rss_kb}
+            child = {'pid': pid, 'name': name, 'startTime': start_time, 'cpu': round(cpu_pct, 1), 'rssKb': rss_kb}
             bucket = grouped.get(name)
             if bucket is None:
                 grouped[name] = {'name': name, 'pid': pid, 'count': 1, 'cpu': cpu_pct, 'rssKb': rss_kb, '_leadRss': rss_kb, 'children': [child]}

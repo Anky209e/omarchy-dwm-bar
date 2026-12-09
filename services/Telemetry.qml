@@ -212,9 +212,12 @@ Item {
     if(musicOpen && trackArt)send({command:"art",url:trackArt,request:trackArt})
   }
   function refreshHardware() { send({command:"refresh",details:detailsWanted}) }
-  function terminatePid(pid) {
+  function terminatePid(pid, startTime, name) {
     var num = Number(pid)
-    if (Number.isInteger(num) && num > 1) send({command:"signal",pid:num})
+    var st = String(startTime || "")
+    var procName = String(name || "")
+    if (Number.isInteger(num) && num > 1 && st.length > 0 && procName.length > 0)
+      send({command:"signal",pid:num,startTime:st,name:procName})
   }
   function setBarPosition(barObj, edge) {
     if (barObj && typeof barObj.setBarPosition === "function") barObj.setBarPosition(edge)

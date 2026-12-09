@@ -16,7 +16,7 @@ Item {
   property bool frozen: false
   property var snapshot: null
   property string expandedKey: ""
-  property int armedKillPid: -1
+  property var armedKillTarget: null
   signal sectionSelected(string nextSection)
   signal closeRequested()
 
@@ -25,7 +25,7 @@ Item {
   Timer {
     id: killResetTimer
     interval: 3500
-    onTriggered: root.armedKillPid = -1
+    onTriggered: root.armedKillTarget = null
   }
 
   function currentSnapshot() {
@@ -67,7 +67,7 @@ Item {
       frozen = false
       snapshot = null
       expandedKey = ""
-      armedKillPid = -1
+      armedKillTarget = null
       killResetTimer.stop()
     }
   }
@@ -150,15 +150,25 @@ Item {
     return liveGpu >= 0 ? liveGpu + "%" : "—"
   }
 
-  function requestKillPid(pid) {
+  function isArmedKill(entry, fallbackName) {
+    if (!armedKillTarget || !entry) return false
+    var pname = String(entry.name || fallbackName || "")
+    return armedKillTarget.pid === Number(entry.pid)
+      && armedKillTarget.startTime === String(entry.startTime || "")
+      && armedKillTarget.name === pname
+  }
+
+  function requestKillPid(pid, startTime, procName) {
     var num = Number(pid)
-    if (!Number.isInteger(num) || num <= 1) return
-    if (armedKillPid === num) {
-      armedKillPid = -1
+    var st = String(startTime || "")
+    var pname = String(procName || "")
+    if (!Number.isInteger(num) || num <= 1 || !st || !pname) return
+    if (armedKillTarget && armedKillTarget.pid === num && armedKillTarget.startTime === st && armedKillTarget.name === pname) {
+      armedKillTarget = null
       killResetTimer.stop()
-      if (telemetry) telemetry.terminatePid(num)
+      if (telemetry) telemetry.terminatePid(num, st, pname)
     } else {
-      armedKillPid = num
+      armedKillTarget = { pid: num, startTime: st, name: pname }
       killResetTimer.restart()
     }
   }
@@ -298,7 +308,7 @@ Item {
     property real ratio: 0
     property color fillColor: Commons.Color.accent
     property string badge: ""
-    readonly property bool canExpand: leadPid > 1 || (Array.isArray(children) && children.length > 0)
+    readonly property bool canExpand: Array.isArray(children) && children.length > 0
     readonly property bool isExpanded: root.expandedKey !== "" && root.expandedKey === keyId
 
     width: parent ? parent.width : 0
@@ -402,9 +412,10 @@ Item {
         spacing: Style.space(4)
 
         Repeater {
-          model: Array.isArray(pRow.children) && pRow.children.length > 0 ? pRow.children : (pRow.leadPid > 1 ? [{ pid: pRow.leadPid, cpu: -1, rssKb: -1 }] : [])
+          model: Array.isArray(pRow.children) && pRow.children.length > 0 ? pRow.children : []
           Row {
             required property var modelData
+            readonly property bool armed: root.isArmedKill(modelData, pRow.procName)
             width: parent.width
             spacing: Style.space(6)
             PlainLabel {
@@ -419,14 +430,14 @@ Item {
             }
             StateButton {
               id: killBtn
-              visible: modelData.pid > 1
+              visible: modelData.pid > 1 && !!modelData.startTime && !!(modelData.name || pRow.procName)
               height: Style.space(22)
               horizontalPadding: Style.space(8)
               verticalPadding: 0
-              selected: root.armedKillPid === modelData.pid
-              text: root.armedKillPid === modelData.pid ? strings.t("panel.confirmEnd") : strings.t("panel.end")
-              foreground: root.armedKillPid === modelData.pid ? Commons.Color.urgent : Commons.Color.popups.text
-              onClicked: root.requestKillPid(modelData.pid)
+              selected: parent.armed
+              text: parent.armed ? strings.t("panel.confirmEnd") : strings.t("panel.end")
+              foreground: parent.armed ? Commons.Color.urgent : Commons.Color.popups.text
+              onClicked: root.requestKillPid(modelData.pid, modelData.startTime || "", modelData.name || pRow.procName)
             }
           }
         }
