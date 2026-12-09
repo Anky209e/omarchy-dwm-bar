@@ -184,6 +184,54 @@ class GameModeTests(unittest.TestCase):
                 self.assertTrue(hypr_vals['animations:enabled'])
                 self.assertFalse(state_file.exists())
 
+    def test_mid_enable_exit_still_restores_mutated_settings(self):
+        with tempfile.TemporaryDirectory(prefix='dwm-gm-crash-') as directory:
+            root = Path(directory)
+            state_file = root / 'state/dwm-bar-gamemode.json'
+            epp = root / 'sys/cpu0/cpufreq/energy_performance_preference'
+            epp.parent.mkdir(parents=True)
+            epp.write_text('balance_performance\n', encoding='utf-8')
+            profile = {'value': 'balanced'}
+            hypr_vals = {'animations:enabled': True}
+
+            def crash_after_hypr(argv, env=None):
+                if argv[:2] == ['powerprofilesctl', 'get']:
+                    return types.SimpleNamespace(returncode=0, stdout=profile['value'] + '\n', stderr='')
+                if argv[:2] == ['powerprofilesctl', 'set']:
+                    profile['value'] = argv[2]
+                    return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+                if argv[:3] == ['hyprctl', '-j', 'getoption']:
+                    if argv[3] == 'animations:enabled':
+                        return types.SimpleNamespace(returncode=0, stdout='{"bool": true}', stderr='')
+                    return types.SimpleNamespace(returncode=1, stdout='', stderr='')
+                if argv[:2] == ['hyprctl', 'eval']:
+                    hypr_vals['animations:enabled'] = 'enabled = true' in argv[2]
+                    # Simulate worker exiting right after applying Hyprland change before final write.
+                    if 'enabled = false' in argv[2]:
+                        raise SystemExit('simulated crash mid-enable')
+                    return types.SimpleNamespace(returncode=0, stdout='ok\n', stderr='')
+                return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+
+            env = {'HYPRLAND_INSTANCE_SIGNATURE': 'sig'}
+            with patch.object(gamemode.shutil, 'which', side_effect=lambda n: f'/usr/bin/{n}'):
+                with self.assertRaises(SystemExit):
+                    gamemode.enable(
+                        state_file=state_file,
+                        run=crash_after_hypr,
+                        env=env,
+                        cpufreq_glob=str(root / 'sys/cpu*/cpufreq/energy_performance_preference'),
+                    )
+                self.assertEqual(profile['value'], 'performance')
+                self.assertFalse(hypr_vals['animations:enabled'])
+                self.assertTrue(state_file.exists())
+
+                res = gamemode.disable(state_file=state_file, run=crash_after_hypr, env=env)
+                self.assertFalse(res.get('restorePending', False))
+                self.assertEqual(profile['value'], 'balanced')
+                self.assertTrue(hypr_vals['animations:enabled'])
+                self.assertEqual(epp.read_text(encoding='utf-8').strip(), 'balance_performance')
+                self.assertFalse(state_file.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

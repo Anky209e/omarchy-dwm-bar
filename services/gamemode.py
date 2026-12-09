@@ -306,24 +306,26 @@ def enable(state_file=None, run=None, env=None, cpufreq_glob='/sys/devices/syste
     for k, v in _scan_cpu_epp('performance', cpufreq_glob).items():
         epp_prev.setdefault(k, v)
 
-    # Persist the baseline recovery snapshot before changing any system settings.
+    # Persist pending recovery flags + baseline values before mutating any system setting.
+    had_power = bool(prior.get('powerApplied'))
+    had_hypr = bool(prior.get('hyprApplied'))
     snapshot = {
         'active': True,
         'previousPowerProfile': prev_profile,
-        'powerApplied': bool(prior.get('powerApplied')),
+        'powerApplied': had_power or (prev_profile is not None),
         'hypr': hypr_prev,
-        'hyprApplied': bool(prior.get('hyprApplied')),
+        'hyprApplied': had_hypr or bool(hypr_prev),
         'epp': epp_prev,
     }
     if not _write_state(path, snapshot):
         return {'active': False, 'tweaks': [], 'powerProfile': '', 'hyprApplied': False, 'eppCount': 0}
 
-    if prev_profile is not None and (prev_profile == 'performance' or _set_power_profile('performance', runner, env)):
-        snapshot['powerApplied'] = True
+    power_ok = had_power or (prev_profile is not None and (prev_profile == 'performance' or _set_power_profile('performance', runner, env)))
+    snapshot['powerApplied'] = bool(power_ok)
 
-    if hypr_prev and _can_hypr(env) and _set_hypr_options(HYPR_GAME_OVERRIDES, runner, env):
-        snapshot['hyprApplied'] = True
-    elif not snapshot['hyprApplied']:
+    hypr_ok = had_hypr or (bool(hypr_prev) and _can_hypr(env) and _set_hypr_options(HYPR_GAME_OVERRIDES, runner, env))
+    snapshot['hyprApplied'] = bool(hypr_ok)
+    if not hypr_ok:
         snapshot['hypr'] = {}
 
     written_epp, _ = _apply_cpu_epp('performance', None, epp_prev)
